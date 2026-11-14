@@ -1,6 +1,9 @@
 """Defines the state graph for the tutor agent.
 """
 
+import os
+
+from langgraph_checkpoint_aws import DynamoDBSaver
 from langgraph.graph import END, START, StateGraph
 
 from .nodes.facilitator import fallback_facilitator, facilitator
@@ -30,4 +33,15 @@ builder.add_edge("facilitator", "translator")
 builder.add_edge("fallback_facilitator", "translator")
 builder.add_edge("translator", END)
 
-graph = builder.compile()
+checkpoint_table_name = os.getenv("TUTOR_CHECKPOINT_TABLE_NAME")
+if not checkpoint_table_name:
+    raise RuntimeError("TUTOR_CHECKPOINT_TABLE_NAME is not configured")
+
+checkpointer = DynamoDBSaver(
+    table_name=checkpoint_table_name,
+    region_name=os.getenv("AWS_REGION", "eu-central-1"),
+    ttl_seconds=30 * 24 * 60 * 60,
+    enable_checkpoint_compression=True,
+)
+
+graph = builder.compile(checkpointer=checkpointer)

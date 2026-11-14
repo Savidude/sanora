@@ -23,6 +23,8 @@ class SharedValues:
     s3_stories_bucket_name: str = "sanora-stories-bucket"
 
     dynamodb_story_table_name: str = "stories-table"
+    dynamodb_tutor_checkpoint_table_name: str = "tutor-checkpoints-table"
+    dynamodb_tutor_session_table_name: str = "tutor-sessions-table"
 
     lambda_messaging_function_name: str = "messaging-service"
     lambda_story_designer_function_name: str = "story-designer"

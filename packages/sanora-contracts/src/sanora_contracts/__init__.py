@@ -5,12 +5,23 @@ from .story_designer import (
     StoryDesignerResponse,
     StoryTurnSummary,
 )
-from .tutor import TutorHint, TutorResponse
+from .tutor import (
+    TutorCorrection,
+    TutorErrorDetails,
+    TutorHint,
+    TutorResponse,
+    TutorResponseResult,
+    TutorResponseReview,
+)
 
 __all__ = [
     "GrammarConceptProgress",
     "StoryDesignerResponse",
     "StoryTurnSummary",
+    "TutorCorrection",
+    "TutorErrorDetails",
     "TutorHint",
     "TutorResponse",
+    "TutorResponseResult",
+    "TutorResponseReview",
 ]
