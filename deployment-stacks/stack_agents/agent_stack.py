@@ -5,6 +5,7 @@ from pathlib import Path
 from aws_cdk import (
     Stack,
     aws_bedrockagentcore as agentcore,
+    aws_dynamodb as dynamodb,
     aws_ecr_assets as ecr_assets,
     aws_iam as iam,
     aws_secretsmanager as secretsmanager,
@@ -30,6 +31,7 @@ class AgentsStack(Stack):
 
         story_designer_image = self._create_story_designer_image()
         tutor_agent_image = self._create_tutor_image()
+        tutor_checkpoint_table = self._create_tutor_checkpoint_table(shared_values)
 
         # Secrets Manager secrets for agent API keys
         gemini_agent_key_secret = secretsmanager.Secret(
@@ -46,6 +48,7 @@ class AgentsStack(Stack):
             story_designer_image=story_designer_image,
             tutor_agent_image=tutor_agent_image,
         )
+        tutor_checkpoint_table.grant_read_write_data(agent_execution_role)
 
         self._create_story_designer_runtime(
             image=story_designer_image,
@@ -62,6 +65,7 @@ class AgentsStack(Stack):
             ecr_pull_policy=ecr_pull_policy,
             ssm_paths=ssm_paths,
             shared_values=shared_values,
+            checkpoint_table=tutor_checkpoint_table,
         )
 
     def _create_story_designer_image(self) -> ecr_assets.DockerImageAsset:
@@ -99,6 +103,28 @@ class AgentsStack(Stack):
                 "**/cdk.out",
             ],
             platform=ecr_assets.Platform.LINUX_ARM64,
+        )
+
+    def _create_tutor_checkpoint_table(
+        self, shared_values: SharedValues
+    ) -> dynamodb.Table:
+        """Create the LangGraph checkpoint table used by the Tutor runtime."""
+        return dynamodb.Table(
+            self,
+            shared_values.dynamodb_tutor_checkpoint_table_name,
+            table_name=shared_values.dynamodb_tutor_checkpoint_table_name,
+            partition_key=dynamodb.Attribute(
+                name="PK", type=dynamodb.AttributeType.STRING
+            ),
+            sort_key=dynamodb.Attribute(
+                name="SK", type=dynamodb.AttributeType.STRING
+            ),
+            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+            time_to_live_attribute="ttl",
+            point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
+                point_in_time_recovery_enabled=True
+            ),
+            removal_policy=RemovalPolicy.RETAIN,
         )
 
     def _create_agent_execution_resources(
@@ -212,6 +238,7 @@ class AgentsStack(Stack):
         ecr_pull_policy: iam.Policy,
         ssm_paths: SSMParameterPaths,
         shared_values: SharedValues,
+        checkpoint_table: dynamodb.Table,
     ) -> agentcore.CfnRuntime:
         """Create and publish the Finnish tutor AgentCore runtime."""
         runtime = agentcore.CfnRuntime(
@@ -229,6 +256,7 @@ class AgentsStack(Stack):
             role_arn=execution_role.role_arn,
             environment_variables={
                 "GEMINI_API_KEY_SECRET_ARN": gemini_secret.secret_arn,
+                "TUTOR_CHECKPOINT_TABLE_NAME": checkpoint_table.table_name,
             },
             description="Sanora Finnish tutor AgentCore runtime",
         )

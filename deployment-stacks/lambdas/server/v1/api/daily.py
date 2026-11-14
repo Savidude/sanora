@@ -1,7 +1,17 @@
-from fastapi import APIRouter, Depends
-from sanora_contracts import TutorResponse
+from fastapi import APIRouter, Depends, HTTPException
 
-from v1.models.agent_comms import InitializeDailyRequest
+from config.auth import get_cognito_sub
+from exceptions import (
+    AgentInvocationError,
+    SessionNotFoundError,
+    SessionRegistryError,
+    StoryNotFoundError,
+)
+from v1.models.agent_comms import (
+    ContinueDailyRequest,
+    DailyTutorResponse,
+    InitializeDailyRequest,
+)
 from v1.service.agent_communication import (
     AgentCommunicationService,
     agent_communication_service,
@@ -13,15 +23,53 @@ daily_router = APIRouter(prefix="/daily", tags=["daily"])
 @daily_router.post("/initialize")
 async def initialize_daily(
     request: InitializeDailyRequest,
+    user_sub: str = Depends(get_cognito_sub),
     service: AgentCommunicationService = Depends(agent_communication_service),
-) -> TutorResponse | None:
-    """Initialize a daily report"""
-    story = service.get_daily_story(request)
-    if story is None:
-        return
+) -> DailyTutorResponse:
+    """Create and initialize a daily Tutor session."""
+    try:
+        result = service.initialize_daily(
+            story_date=request.date,
+            user_sub=user_sub,
+        )
+    except StoryNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except SessionRegistryError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except AgentInvocationError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
 
-    story_data = service.get_story_data(story)
+    return DailyTutorResponse.model_validate(
+        {
+            **result.tutor_response,
+            "session_id": result.session_id,
+        }
+    )
 
-    return TutorResponse.model_validate(
-        service.invoke_tutor_agent(story_data, request.session_id)
+
+@daily_router.post("/continue")
+async def continue_daily(
+    request: ContinueDailyRequest,
+    user_sub: str = Depends(get_cognito_sub),
+    service: AgentCommunicationService = Depends(agent_communication_service),
+) -> DailyTutorResponse:
+    """Continue an active daily Tutor session owned by the caller."""
+    try:
+        result = service.continue_daily(
+            user_sub=user_sub,
+            session_id=request.session_id,
+            message=request.message,
+        )
+    except SessionNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except SessionRegistryError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except AgentInvocationError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+    return DailyTutorResponse.model_validate(
+        {
+            **result.tutor_response,
+            "session_id": result.session_id,
+        }
     )

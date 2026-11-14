@@ -5,6 +5,7 @@ import os
 
 import boto3
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
+from langchain_core.messages import HumanMessage
 from sanora_contracts import TutorResponse
 from tutor.graph import graph
 
@@ -50,23 +51,52 @@ _load_gemini_api_key()
 
 
 @app.entrypoint
-def invoke(payload: dict) -> dict:
-    """Invoke the tutor agent with the supplied story state and scenario."""
-    story_states = {int(turn): state for turn, state in payload["story_states"].items()}
-    response = graph.invoke(
-        {
+def invoke(payload: dict, context) -> dict:
+    """Initialize or continue a Tutor conversation."""
+    runtime_session_id = context.session_id
+    if not runtime_session_id:
+        raise ValueError("AgentCore did not provide a runtime session ID")
+
+    config = {
+        "configurable": {
+            "thread_id": runtime_session_id,
+        }
+    }
+    payload_kind = payload.get("kind")
+
+    if payload_kind == "initialize":
+        story_states = {
+            int(turn): state for turn, state in payload["story_states"].items()
+        }
+        graph_input = {
             "story_states": story_states,
             "current_story_state": 1,
             "scenario": payload["scenario"],
             "fallback_context": None,
             "fallback_attempts": 0,
         }
-    )
+    elif payload_kind == "continue":
+        message = payload.get("message")
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError("A non-empty continuation message is required")
+        graph_input = {
+            "messages": [HumanMessage(content=message)],
+        }
+    else:
+        raise ValueError(f"Unsupported Tutor payload kind: {payload_kind}")
+
+    response = graph.invoke(graph_input, config=config)
+    response_review = response.get("response_review")
     return TutorResponse(
         message=response["translation"].translation,
         message_en=response["messages_english"][-1].content,
         hints=[hint.model_dump(mode="json") for hint in response["translation"].hints],
         current_story_state=response["current_story_state"],
+        response_review=(
+            response_review.model_dump(mode="json")
+            if response_review is not None
+            else None
+        ),
     ).model_dump(mode="json")
 
 

@@ -381,6 +381,7 @@ pip install -r requirements.txt
 
 # Set environment variables
 export TUTOR_AGENT_RUNTIME_ARN="your-agent-runtime-arn"
+export TUTOR_SESSION_TABLE_NAME="your-tutor-session-table"
 export AWS_REGION="eu-central-1"
 
 # Run with uvicorn
@@ -391,83 +392,48 @@ uvicorn main:app --reload --port 8000
 
 ### API Endpoints
 
-#### Send Chat Message
+All deployed API endpoints require a Cognito user-pool token. Session IDs are
+created by the API and are scoped to the authenticated Cognito user.
+
+#### Initialize a Daily Tutor Session
+
 ```http
-POST /api/v1/chat/message
+POST /api/v1/daily/initialize
 ```
 
-**Request Body:**
+**Request body:**
+
 ```json
 {
-  "message": "Hei! Mitä kuuluu?",
-  "sessionId": "user-123"
+  "date": "2026-11-14"
 }
 ```
 
-**Response:**
+The response contains the initial Tutor response and a public `session_id`.
+Keep that ID and send it with each continuation request.
+
+#### Continue a Daily Tutor Session
+
+```http
+POST /api/v1/daily/continue
+```
+
+**Request body:**
+
 ```json
 {
-  "success": true,
-  "data": {
-    "message_type": "initiation",
-    "has_error": "NO",
-    "feedback_text": null,
-    "error_details": null,
-    "greeting": "Hei! Hauska tutustua!",
-    "scenario": "You're meeting someone for the first time at a café.",
-    "conversation_continuation": "Mitä sinä haluat juoda?",
-    "word_tips": [
-      {
-        "finnish": "juoda",
-        "english": "to drink"
-      }
-    ]
-  },
-  "session_id": "user-123",
-  "timestamp": "2025-11-07T10:30:00.123456"
+  "session_id": "public-session-id",
+  "message": "Minä olen opiskelija"
 }
 ```
 
-### Response Data Models
+The response has the same Tutor fields as initialization plus the same
+`session_id`. The API verifies that the session belongs to the authenticated
+Cognito user before invoking AgentCore.
 
-#### TutorResponseData
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `message_type` | `MessageType` | Type of message: `initiation`, `feedback`, or `conclusion` |
-| `has_error` | `ErrorType` | Error status: `YES`, `NO`, or `MINOR` |
-| `feedback_text` | `string \| null` | Feedback provided by the tutor agent |
-| `error_details` | `ErrorDetail \| null` | Details about user mistakes and corrections |
-| `greeting` | `string \| null` | Greeting message (for initiation messages) |
-| `scenario` | `string \| null` | Scenario description (for initiation messages) |
-| `conversation_continuation` | `string` | Text to continue the conversation |
-| `word_tips` | `WordTip[]` | List of difficult words with translations |
-
-#### ErrorDetail
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `user_mistake` | `string \| null` | The specific mistake made by the user |
-| `corrections` | `string[]` | List of suggested corrections |
-| `explanation` | `string \| null` | Explanation of the mistake and corrections |
-
-#### WordTip
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `finnish` | `string` | The difficult word in Finnish |
-| `english` | `string` | The English translation |
-
-### Example cURL Request (Local Development)
-
-```bash
-curl -X POST http://localhost:8000/api/v1/chat/message \
-  -H "Content-Type: application/json" \
-  -d '{
-    "message": "Minä olen opiskelija",
-    "sessionId": "user-123"
-  }'
-```
+Continuation responses also include `response_review`, containing the
+learner's result, English translation when correct, feedback, and correction
+details when needed.
 
 ### Testing with Production API
 
@@ -480,13 +446,24 @@ API_URL=$(aws ssm get-parameter \
   --query Parameter.Value \
   --output text)
 
-# Use a valid JWT token from Cognito authentication
-curl -X POST ${API_URL}api/v1/chat/message \
+# Use a valid Cognito JWT token
+curl -X POST ${API_URL}api/v1/daily/initialize \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer your-cognito-jwt-token" \
   -d '{
-    "message": "Hei! Mitä kuuluu?",
-    "sessionId": "user-123"
+    "date": "2026-11-14"
+  }'
+```
+
+Use the returned `session_id` for the next request:
+
+```bash
+curl -X POST ${API_URL}api/v1/daily/continue \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer your-cognito-jwt-token" \
+  -d '{
+    "session_id": "public-session-id",
+    "message": "Minä olen opiskelija"
   }'
 ```
 

@@ -23,11 +23,17 @@ frontend_stack = FrontendStack(
 agent_messaging_stack = AgentMessagingStack(
     app, "AgentMessagingStack", shared_values, ssm_parameter_paths, env=env
 )
-agents_stack = AgentsStack(app, "AgentsStack", shared_values, ssm_parameter_paths)
+agents_stack = AgentsStack(
+    app,
+    "AgentsStack",
+    shared_values,
+    ssm_parameter_paths,
+    env=env,
+)
 
 # frontend_stack.add_dependency(agent_messaging_stack)
 agent_messaging_stack.add_dependency(
     agents_stack
-)  # agents stack depends on agent messaging stack
+)  # AgentMessagingStack consumes runtime ARNs from AgentsStack
 
 app.synth()
