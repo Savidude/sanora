@@ -38,13 +38,12 @@ def load_story_states() -> dict[int, dict[str, str]]:
 
 
 def _assign_once(
-    existing: dict[int, StoryStateValue] | None,
-    update: dict[int, StoryStateValue] | None,
+    existing: dict[int | str, StoryStateValue] | None,
+    update: dict[int | str, StoryStateValue] | None,
 ) -> dict[int, StoryStateValue]:
-    """Keep the first non-empty story_states assignment for the session."""
-    if existing:
-        return existing
-    return update or {}
+    """Keep the first story_states assignment and normalize JSON keys."""
+    story_states = existing or update or {}
+    return {int(turn): state for turn, state in story_states.items()}
 
 
 class TutorState(TypedDict):

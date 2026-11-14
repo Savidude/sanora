@@ -33,11 +33,11 @@ class AgentMessagingStack(Stack):
         super().__init__(scope, construct_id, **kwargs)
 
         user_pool = self._create_cognito_resources(shared_values, ssm_paths)
-        messaging_function = self._create_messaging_function_resources(
-            shared_values, ssm_paths
-        )
-        story_bucket = self._create_story_bucket(shared_values)
         story_designer_table = self._create_story_designer_table(shared_values)
+        story_bucket = self._create_story_bucket(shared_values)
+        messaging_function = self._create_messaging_function_resources(
+            shared_values, ssm_paths, story_designer_table, story_bucket
+        )
         self._create_story_designer_function_resources(
             shared_values, ssm_paths, story_designer_table, story_bucket
         )
@@ -101,14 +101,16 @@ class AgentMessagingStack(Stack):
         return user_pool
 
     def _create_messaging_function_resources(
-        self, shared_values: SharedValues, ssm_paths: SSMParameterPaths
+        self,
+        shared_values: SharedValues,
+        ssm_paths: SSMParameterPaths,
+        story_designer_table: dynamodb.Table,
+        story_bucket: s3.Bucket,
     ) -> _lambda.DockerImageFunction:
         """Create Lambda function for handling messaging."""
 
-        story_designer_agent_runtime_arn = (
-            ssm.StringParameter.value_for_string_parameter(
-                self, ssm_paths.story_designer_agent_runtime_arn
-            )
+        tutor_agent_runtime_arn = ssm.StringParameter.value_for_string_parameter(
+            self, ssm_paths.tutor_agent_runtime_arn
         )
 
         role = iam.Role(
@@ -128,25 +130,49 @@ class AgentMessagingStack(Stack):
             ),
             iam.PolicyStatement(
                 actions=["bedrock-agentcore:InvokeAgentRuntime"],
-                resources=[f"{story_designer_agent_runtime_arn}*"],
+                resources=[f"{tutor_agent_runtime_arn}*"],
             ),
         ]
         for statement in custom_policy_statements:
             role.add_to_policy(statement)
 
+        repository_root = Path(__file__).parents[2]
         messaging_function = _lambda.DockerImageFunction(
             self,
             shared_values.lambda_messaging_function_name,
             function_name=shared_values.lambda_messaging_function_name,
-            code=_lambda.DockerImageCode.from_image_asset(directory="lambdas/server"),
+            code=_lambda.DockerImageCode.from_image_asset(
+                str(repository_root),
+                file="deployment-stacks/lambdas/server/Dockerfile",
+                exclude=[
+                    ".git",
+                    ".github",
+                    "agents",
+                    "deployment-stacks/stack_agents",
+                    "deployment-stacks/stack_agent_messaging",
+                    "deployment-stacks/stack_frontend",
+                    "deployment-stacks/lambdas/story_designer",
+                    "deployment-stacks/app.py",
+                    "deployment-stacks/cdk.json",
+                    "deployment-stacks/cdk.context.json",
+                    "deployment-stacks/requirements*.txt",
+                    "deployment-stacks/shared_resource_config.py",
+                    "**/.cdk.staging",
+                    "**/cdk.out",
+                ],
+            ),
             role=role,
             memory_size=256,
             timeout=Duration.minutes(1),
             architecture=_lambda.Architecture.X86_64,
             environment={
-                "TUTOR_AGENT_RUNTIME_ARN": story_designer_agent_runtime_arn,
+                "TUTOR_AGENT_RUNTIME_ARN": tutor_agent_runtime_arn,
+                "STORY_DESIGNER_TABLE_NAME": story_designer_table.table_name,
+                "STORY_DESIGNER_BUCKET_NAME": story_bucket.bucket_name,
             },
         )
+        story_designer_table.grant_read_data(messaging_function)
+        story_bucket.grant_read(messaging_function)
 
         return messaging_function
 
@@ -343,6 +369,15 @@ class AgentMessagingStack(Stack):
         message_res = chat_res.add_resource("message")
 
         message_res.add_method(
+            "POST",
+            apigw.LambdaIntegration(messaging_function, proxy=True),
+            authorization_type=apigw.AuthorizationType.COGNITO,
+            authorizer=authorizer,
+        )
+
+        daily_res = v1_res.add_resource("daily")
+        initialize_res = daily_res.add_resource("initialize")
+        initialize_res.add_method(
             "POST",
             apigw.LambdaIntegration(messaging_function, proxy=True),
             authorization_type=apigw.AuthorizationType.COGNITO,

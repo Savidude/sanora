@@ -1,56 +1,54 @@
 {
-  "story_states": {
-    "1": {
-      "event": "Savidu stops his bike and discovers a folded note in his hand asking him to meet someone at the old factory at 5:00 PM. He hesitates, uncertain whether to call the police.",
-      "protagonist_decision": "Savidu decides to meet whoever left the note at the old factory at 5:00 PM rather than call the police."
-    },
-    "2": {
-      "event": "Savidu arrives at the abandoned factory and encounters a guard stationed near the door. He realizes the note warns him that the meeting is a trap.",
-      "protagonist_decision": "Savidu decides to enter the factory despite recognizing the danger and the guard's presence."
-    },
-    "3": {
-      "event": "Savidu enters the dark factory and spots a table with a key and cash. The guard notices him and raises his hand as Savidu quickly grabs the key and attempts to flee.",
-      "protagonist_decision": "Savidu grabs the key and immediately leaves the factory, prioritizing escape over the cash."
-    },
-    "4": {
-      "event": "Savidu escapes through the back door using the key and discovers a hidden room containing documents and cash. He grabs the documents and flees the factory.",
-      "protagonist_decision": "Savidu chooses to take the documents instead of the money and immediately leaves the factory to escape."
-    },
-    "5": {
-      "event": "Savidu hides behind the crates as the guard approaches the storage room, hearing the metallic clank of footsteps getting closer. A shadow passes the broken window, indicating the guard is searching for him.",
-      "protagonist_decision": "Savidu decides to conceal himself behind the crates rather than attempt to reach the street, hoping to avoid detection."
-    },
-    "6": {
-      "event": "The guard searches the storage room with a flashlight and demands that Savidu hand over the documents, revealing that they know he has them. Savidu remains hidden behind the crates, clutching the documents.",
-      "protagonist_decision": "Savidu refuses to surrender the documents and remains concealed behind the crates, maintaining possession of what he believes is valuable or important."
-    },
-    "7": {
-      "event": "The guard threatens Savidu, searching the storage room with his flashlight and demanding the documents. Savidu remains concealed behind the crates, clutching the papers in his jacket while the guard's footsteps grow closer.",
-      "protagonist_decision": "Savidu chooses to stay hidden and remain silent, listening to the guard's movements rather than risk exposure by attempting to flee to the alley."
-    },
-    "8": {
-      "event": "The guard's flashlight beam stops directly on Savidu's hiding spot behind the crates, and the guard threatens to take over the room if Savidu doesn't cooperate by handing over the documents.",
-      "protagonist_decision": "Savidu decides to remain hidden and wait for the guard to leave rather than surrender the documents or engage in confrontation."
-    },
-    "9": {
-      "event": "As the first guard's footsteps fade and his flashlight turns off, a siren blares outside and a second guard enters the storage room, scanning the area around the crates where Savidu is hiding.",
-      "protagonist_decision": "Savidu continues to conceal the documents and remains hidden behind the crates, refusing to reveal his position or surrender the papers to the new guard."
-    },
-    "10": {
-      "event": "The second guard's flashlight beam illuminates the crates where Savidu is hiding, and he demands that Savidu surrender the documents. A siren continues to wail outside as the guard intensifies his search.",
-      "protagonist_decision": "Savidu refuses to surrender the documents and maintains his concealment behind the crates, determined to keep the papers hidden despite the guard's direct challenge and the escalating danger."
-    },
-    "11": {
-      "event": "The guard's flashlight fails and he retreats from the storage room, mentioning backup as the siren intensifies outside. Savidu seizes this opportunity to escape.",
-      "protagonist_decision": "Savidu runs toward the street with the documents, abandoning his hiding spot to flee the factory before the backup arrives."
-    },
-    "12": {
-      "event": "Savidu reaches the police station as the siren fades. He realizes the documents contain evidence of a major crime and must decide whether to turn them over to authorities.",
-      "protagonist_decision": "Savidu hands the documents over to the police, trusting them with the evidence of the crime."
-    },
-    "13": {
-      "event": "The police accept the documents from Savidu, thank him for his bravery, and offer a small reward for bringing them the evidence. They promise to conduct a full investigation into the crime.",
-      "protagonist_decision": "Savidu decides to go home and wait for the police to call him with updates about their investigation."
-    }
+  "1": {
+    "event": "Arthur receives a mysterious phone call from someone claiming to have found a key, which Arthur notices gleaming on the floor nearby. The key appears to fit a locked drawer in the corner of the room.",
+    "protagonist_decision": "Arthur decides to take the key and open the locked drawer."
+  },
+  "2": {
+    "event": "Arthur opens the drawer to find a small envelope inside, but notices a shadow moving behind the curtain, suggesting someone else may be present in the room.",
+    "protagonist_decision": "Arthur decides to open the envelope despite the mysterious shadow, prioritizing his curiosity about its contents."
+  },
+  "3": {
+    "event": "Arthur finds a note inside the envelope instructing him to meet someone at the old warehouse at 3 p.m. with the key, and a guard suddenly appears from the hallway. Arthur is now confronted with both the mysterious message and an unexpected authority figure.",
+    "protagonist_decision": "Arthur decides to go to the warehouse to meet whoever left the note, choosing to follow the mysterious instructions despite the guard's presence."
+  },
+  "4": {
+    "event": "Arthur arrives at the warehouse where a guard is stationed outside the locked door. He attempts to use the mysterious key to unlock the entrance while under the guard's watchful gaze.",
+    "protagonist_decision": "Arthur uses the key to try opening the warehouse door, proceeding with his plan despite the guard's presence."
+  },
+  "5": {
+    "event": "Arthur successfully unlocks the warehouse door with the key, and a guard confronts him at the entrance asking what he's doing there. Arthur is now at the threshold of the warehouse, facing the guard directly.",
+    "protagonist_decision": "Arthur decides to step inside the warehouse carefully, proceeding past the guard despite the direct confrontation."
+  },
+  "6": {
+    "event": "Arthur enters the dimly lit warehouse where a guard near a stack of crates urgently whispers that only the key will open a box and Arthur must find it before an alarm sounds. This reveals the true purpose of Arthur's mysterious mission—to locate and open a specific box hidden in the warehouse.",
+    "protagonist_decision": "Arthur decides to search behind the crates for the mysterious box, committing to the guard's urgent instructions despite the time pressure of the impending alarm."
+  },
+  "7": {
+    "event": "Arthur discovers a metal box with a small lock hidden behind the crates in the warehouse, while the guard watches ominously from the doorway with his hand on his gun. The moment to use the mysterious key has arrived as the alarm timer continues to count down.",
+    "protagonist_decision": "Arthur decides to open the metal box using the mysterious key he has been carrying throughout his adventure."
+  },
+  "8": {
+    "event": "Arthur turns the key in the lock of the metal box while the guard watches intently from the doorway, his hand still on his gun as the alarm timer continues counting down.",
+    "protagonist_decision": "Arthur turns the key to open the box, finally revealing what has been at the center of his mysterious mission throughout the warehouse."
+  },
+  "9": {
+    "event": "Arthur opens the metal box to reveal stacks of folded papers, but the guard immediately draws his gun and demands that Arthur cannot keep them. The guard advances toward Arthur as the alarm continues to sound in the background.",
+    "protagonist_decision": "Arthur grabs the papers and decides to leave the warehouse, choosing to flee with the contents rather than confront the armed guard."
+  },
+  "10": {
+    "event": "Arthur sprints toward the back exit of the warehouse while the guard pursues him with gun drawn, and the alarm blares loudly in the background. Arthur manages to reach the exit and pushes through the door into the outside air, escaping the immediate confrontation.",
+    "protagonist_decision": "Arthur commits to sprinting through the back exit and fleeing the warehouse with the papers, prioritizing his escape over any further confrontation with the armed guard."
+  },
+  "11": {
+    "event": "Arthur escapes into the alley as the guard shouts warnings from the warehouse exit, with gunfire potentially following. Arthur quickly hides behind a dumpster to evade immediate capture.",
+    "protagonist_decision": "Arthur chooses to hide behind the dumpster in the alley rather than continue running, hoping to avoid detection by the pursuing guard."
+  },
+  "12": {
+    "event": "Arthur remains hidden behind the dumpster as the guard's attention momentarily diverts to a shadow, creating a brief opportunity for escape. The guard keeps his gun drawn but seems distracted by movement elsewhere in the alley.",
+    "protagonist_decision": "Arthur decides to stay hidden behind the dumpster, waiting for the right moment to slip away rather than risk a direct confrontation with the armed guard."
+  },
+  "13": {
+    "event": "Arthur remains hidden behind the dumpster, holding his breath as the guard's footsteps echo through the alley. The guard continues searching the area with his gun drawn, his attention still divided between the alley and potential threats.",
+    "protagonist_decision": "Arthur decides to wait patiently behind the dumpster, observing the guard's movements and waiting for an opportune moment to escape rather than risking a confrontation."
   }
 }

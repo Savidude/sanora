@@ -44,6 +44,9 @@ class SharedValues:
     secret_manager_gemini_api_key_name: str = "GeminiApiKey"
     secret_manager_openai_api_key_name: str = "OpenAIApiKey"
 
+    agentcore_story_designer_runtime_name: str = "StoryDesignerRuntime"
+    agentcore_tutor_runtime_name: str = "TutorRuntime"
+
 
 @dataclass
 class SSMParameterPaths:
@@ -57,11 +60,10 @@ class SSMParameterPaths:
         "/sanora/iam/tutor_agent_execution_role_arn"
     )
 
-    ecr_tutor_agent_repository_uri: str = "/sanora/ecr/tutor_agent_repository_uri"
-
     story_designer_agent_runtime_arn: str = (
         "/sanora/agentcore/story_designer_agent_runtime_arn"
     )
+    tutor_agent_runtime_arn: str = "/sanora/agentcore/tutor_agent_runtime_arn"
 
     s3_agent_artifacts_bucket_name: str = "/sanora/s3/agent_artifacts_bucket_name"
 

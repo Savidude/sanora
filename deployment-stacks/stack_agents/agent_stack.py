@@ -28,13 +28,66 @@ class AgentsStack(Stack):
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
 
-        # CDK builds and publishes the image before creating the runtime.
-        repository_root = Path(__file__).parents[2]
-        agent_image = ecr_assets.DockerImageAsset(
+        story_designer_image = self._create_story_designer_image()
+        tutor_agent_image = self._create_tutor_image()
+
+        # Secrets Manager secrets for agent API keys
+        gemini_agent_key_secret = secretsmanager.Secret(
             self,
-            "StoryDesignerImage",
+            shared_values.secret_manager_gemini_api_key_name,
+            secret_name=shared_values.secret_manager_gemini_api_key_name,
+            description="API key for the Gemini agent",
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+
+        agent_execution_role, ecr_pull_policy = self._create_agent_execution_resources(
+            shared_values=shared_values,
+            gemini_secret=gemini_agent_key_secret,
+            story_designer_image=story_designer_image,
+            tutor_agent_image=tutor_agent_image,
+        )
+
+        self._create_story_designer_runtime(
+            image=story_designer_image,
+            execution_role=agent_execution_role,
+            gemini_secret=gemini_agent_key_secret,
+            ecr_pull_policy=ecr_pull_policy,
+            ssm_paths=ssm_paths,
+            shared_values=shared_values,
+        )
+        self._create_tutor_runtime(
+            image=tutor_agent_image,
+            execution_role=agent_execution_role,
+            gemini_secret=gemini_agent_key_secret,
+            ecr_pull_policy=ecr_pull_policy,
+            ssm_paths=ssm_paths,
+            shared_values=shared_values,
+        )
+
+    def _create_story_designer_image(self) -> ecr_assets.DockerImageAsset:
+        """Build the Story Designer container image."""
+        return self._create_agent_image(
+            construct_id="StoryDesignerImage",
+            dockerfile="agents/Dockerfile",
+        )
+
+    def _create_tutor_image(self) -> ecr_assets.DockerImageAsset:
+        """Build the Finnish tutor container image."""
+        return self._create_agent_image(
+            construct_id="TutorAgentImage",
+            dockerfile="agents/Dockerfile.tutor",
+        )
+
+    def _create_agent_image(
+        self, construct_id: str, dockerfile: str
+    ) -> ecr_assets.DockerImageAsset:
+        """Build an AgentCore container image from the repository root."""
+        repository_root = Path(__file__).parents[2]
+        return ecr_assets.DockerImageAsset(
+            self,
+            construct_id,
             directory=str(repository_root),
-            file="agents/Dockerfile",
+            file=dockerfile,
             exclude=[
                 ".git",
                 ".github",
@@ -48,23 +101,14 @@ class AgentsStack(Stack):
             platform=ecr_assets.Platform.LINUX_ARM64,
         )
 
-        ssm.StringParameter(
-            self,
-            "AgentECRRepository",
-            parameter_name=ssm_paths.ecr_tutor_agent_repository_uri,
-            string_value=agent_image.repository.repository_uri,
-        )
-
-        # Secrets Manager secrets for agent API keys
-        gemini_agent_key_secret = secretsmanager.Secret(
-            self,
-            shared_values.secret_manager_gemini_api_key_name,
-            secret_name=shared_values.secret_manager_gemini_api_key_name,
-            description="API key for the Gemini agent",
-            removal_policy=RemovalPolicy.DESTROY,
-        )
-
-        # IAM role for agent execution
+    def _create_agent_execution_resources(
+        self,
+        shared_values: SharedValues,
+        gemini_secret: secretsmanager.Secret,
+        story_designer_image: ecr_assets.DockerImageAsset,
+        tutor_agent_image: ecr_assets.DockerImageAsset,
+    ) -> tuple[iam.Role, iam.Policy]:
+        """Create the shared IAM resources used by both runtimes."""
         agent_execution_role = iam.Role(
             self,
             shared_values.iam_tutor_agent_execution_role_name,
@@ -96,7 +140,7 @@ class AgentsStack(Stack):
         ]
         for statement in custom_policy_statements:
             agent_execution_role.add_to_policy(statement)
-        gemini_agent_key_secret.grant_read(agent_execution_role)
+        gemini_secret.grant_read(agent_execution_role)
 
         ecr_pull_policy = iam.Policy(
             self,
@@ -112,26 +156,40 @@ class AgentsStack(Stack):
                         "ecr:BatchGetImage",
                         "ecr:GetDownloadUrlForLayer",
                     ],
-                    resources=[agent_image.repository.repository_arn],
+                    resources=[
+                        story_designer_image.repository.repository_arn,
+                        tutor_agent_image.repository.repository_arn,
+                    ],
                 ),
             ],
         )
+        return agent_execution_role, ecr_pull_policy
 
+    def _create_story_designer_runtime(
+        self,
+        image: ecr_assets.DockerImageAsset,
+        execution_role: iam.Role,
+        gemini_secret: secretsmanager.Secret,
+        ecr_pull_policy: iam.Policy,
+        ssm_paths: SSMParameterPaths,
+        shared_values: SharedValues,
+    ) -> agentcore.CfnRuntime:
+        """Create and publish the Story Designer AgentCore runtime."""
         runtime = agentcore.CfnRuntime(
             self,
-            "StoryDesignerRuntime",
-            agent_runtime_name="StoryDesigner",
+            shared_values.agentcore_story_designer_runtime_name,
+            agent_runtime_name=shared_values.agentcore_story_designer_runtime_name,
             agent_runtime_artifact=agentcore.CfnRuntime.AgentRuntimeArtifactProperty(
                 container_configuration=agentcore.CfnRuntime.ContainerConfigurationProperty(
-                    container_uri=agent_image.image_uri,
+                    container_uri=image.image_uri,
                 )
             ),
             network_configuration=agentcore.CfnRuntime.NetworkConfigurationProperty(
                 network_mode="PUBLIC",
             ),
-            role_arn=agent_execution_role.role_arn,
+            role_arn=execution_role.role_arn,
             environment_variables={
-                "GEMINI_API_KEY_SECRET_ARN": gemini_agent_key_secret.secret_arn,
+                "GEMINI_API_KEY_SECRET_ARN": gemini_secret.secret_arn,
                 "WIND_DOWN_GRAMMAR_CONCEPT_THRESHOLD": "3",
                 "WIND_DOWN_TURN_LIMIT": "5",
             },
@@ -144,3 +202,41 @@ class AgentsStack(Stack):
             string_value=runtime.attr_agent_runtime_arn,
         )
         runtime.node.add_dependency(ecr_pull_policy)
+        return runtime
+
+    def _create_tutor_runtime(
+        self,
+        image: ecr_assets.DockerImageAsset,
+        execution_role: iam.Role,
+        gemini_secret: secretsmanager.Secret,
+        ecr_pull_policy: iam.Policy,
+        ssm_paths: SSMParameterPaths,
+        shared_values: SharedValues,
+    ) -> agentcore.CfnRuntime:
+        """Create and publish the Finnish tutor AgentCore runtime."""
+        runtime = agentcore.CfnRuntime(
+            self,
+            shared_values.agentcore_tutor_runtime_name,
+            agent_runtime_name=shared_values.agentcore_tutor_runtime_name,
+            agent_runtime_artifact=agentcore.CfnRuntime.AgentRuntimeArtifactProperty(
+                container_configuration=agentcore.CfnRuntime.ContainerConfigurationProperty(
+                    container_uri=image.image_uri,
+                )
+            ),
+            network_configuration=agentcore.CfnRuntime.NetworkConfigurationProperty(
+                network_mode="PUBLIC",
+            ),
+            role_arn=execution_role.role_arn,
+            environment_variables={
+                "GEMINI_API_KEY_SECRET_ARN": gemini_secret.secret_arn,
+            },
+            description="Sanora Finnish tutor AgentCore runtime",
+        )
+        ssm.StringParameter(
+            self,
+            "TutorRuntimeArnParameter",
+            parameter_name=ssm_paths.tutor_agent_runtime_arn,
+            string_value=runtime.attr_agent_runtime_arn,
+        )
+        runtime.node.add_dependency(ecr_pull_policy)
+        return runtime
