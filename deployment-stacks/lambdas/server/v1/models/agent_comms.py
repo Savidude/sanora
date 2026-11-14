@@ -1,9 +1,16 @@
 """Communication models for request-response based communication with agentic systems"""
 
-from datetime import datetime
+from datetime import datetime, date
 from typing import Optional, List, TypeVar, Generic
 from enum import Enum
 from pydantic import BaseModel
+
+
+class InitializeDailyRequest(BaseModel):
+    """Required data for initializing a daily story"""
+
+    date: date
+    session_id: str
 
 
 class PromptRequest(BaseModel):

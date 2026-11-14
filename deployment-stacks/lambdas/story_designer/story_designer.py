@@ -19,6 +19,7 @@ agentcore_client = boto3.client(
     ),
 )
 s3_client = boto3.client("s3")
+dynamodb_resource = boto3.resource("dynamodb")
 
 
 def _store_story_response(
@@ -47,7 +48,7 @@ def _store_story_response(
     )
     story_item["story_object_path"] = story_object_path
 
-    table = boto3.resource("dynamodb").Table(os.environ["STORY_DESIGNER_TABLE_NAME"])
+    table = dynamodb_resource.Table(os.environ["STORY_DESIGNER_TABLE_NAME"])
     with table.batch_writer() as batch:
         batch.put_item(Item=story_item)
 

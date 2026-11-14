@@ -560,8 +560,7 @@ Agent configuration is managed in `agents/agent_config.json`:
 | Parameter Path | Description | Created By |
 |----------------|-------------|------------|
 | `/sanora/iam/tutor_agent_execution_role_arn` | IAM role ARN for agent execution | AgentsStack |
-| `/sanora/ecr/tutor_agent_repository_uri` | ECR repository URI | AgentsStack |
-| `/sanora/agentcore/tutor_agent_runtime_arn` | AgentCore runtime ARN | GitHub Actions |
+| `/sanora/agentcore/tutor_agent_runtime_arn` | AgentCore runtime ARN | AgentsStack |
 | `/sanora/s3/agent_artifacts_bucket_name` | S3 bucket name for artifacts | AgentsStack |
 | `/sanora/cognito/user_pool_id` | Cognito User Pool ID | AgentMessagingStack |
 | `/sanora/cognito/user_pool_client_id` | Cognito User Pool Client ID | AgentMessagingStack |

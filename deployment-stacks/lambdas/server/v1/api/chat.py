@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from v1.models.agent_comms import PromptRequest, AgentResponse, TutorResponseData
 
-from v1.service.agent_runtimes import AgentType, Runtime
+from v1.service.agent_runtimes import Runtime
 from v1.service.agent_communication import (
     AgentCommunicationService,
     agent_communication_service,
@@ -40,7 +40,7 @@ async def create_chat(
     Raises:
         HTTPException: If there is an error invoking the agent or processing the response
     """
-    tutor_agent_runtime = Runtime(AgentType.TUTOR, os.getenv("TUTOR_AGENT_RUNTIME_ARN"))
+    tutor_agent_runtime = Runtime(os.getenv("TUTOR_AGENT_RUNTIME_ARN"))
 
     try:
         response = service.invoke_agent(
