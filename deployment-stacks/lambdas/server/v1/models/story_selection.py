@@ -2,10 +2,19 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 StoryProgressStatus = Literal["active", "complete", "inactive"]
+
+
+class StoryGrammarConcept(BaseModel):
+    """A grammar concept evaluated for a story."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    grammar_concept_code: str
+    identified: bool
 
 
 class StorySelection(BaseModel):
@@ -21,3 +30,4 @@ class StorySelection(BaseModel):
     story_object_path: str
     status: StoryProgressStatus
     current_story_state: int | None = None
+    grammar_concepts: list[StoryGrammarConcept] = Field(default_factory=list)
