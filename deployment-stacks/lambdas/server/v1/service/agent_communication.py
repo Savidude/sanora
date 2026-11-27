@@ -16,7 +16,6 @@ from exceptions import (
     SessionRegistryError,
     StoryNotFoundError,
 )
-from v1.models.agent_comms import PromptRequest
 from v1.service.agent_runtimes import Runtime
 from v1.service.session_registry import SessionRegistry
 
@@ -160,6 +159,8 @@ class AgentCommunicationService:
         self.session_registry.touch_session(
             user_sub=user_sub,
             session_id=session_id,
+            current_story_state=tutor_response["current_story_state"],
+            story_complete=tutor_response["story_complete"],
         )
         return DailySessionResult(
             session_id=session_id,
@@ -198,53 +199,6 @@ class AgentCommunicationService:
                 str(e),
             )
             raise AgentInvocationError("Failed to invoke Tutor runtime") from e
-
-    def invoke_agent(self, agent_runtime: Runtime, request: PromptRequest) -> dict:
-        """Invoke the specified agent runtime with the given prompt request
-
-        Args:
-            agent_runtime: The agent runtime to invoke
-            request: The prompt request containing message and session ID
-        Returns:
-            AgentResponse: The response from the agent runtime
-
-        Raises:
-            AgentInvocationError: If there is an error invoking the agent runtime
-        """
-
-        payload = json.dumps({"prompt": request.message})
-        session_id = f"session_{request.sessionId}"
-
-        logger.info(
-            "Invoking agent runtime %s with session ID %s",
-            agent_runtime.agent_type,
-            session_id,
-        )
-        try:
-            response = self.agentcore_client.invoke_agent_runtime(
-                agentRuntimeArn=agent_runtime.runtime_arn,
-                runtimeSessionId=session_id,
-                payload=payload,
-                qualifier="DEFAULT",  # Optional
-            )
-
-            logger.info(
-                "Received response from agent runtime %s for session ID %s",
-                agent_runtime.agent_type,
-                session_id,
-            )
-            return response
-        except Exception as e:
-            logger.error(
-                "Error invoking agent runtime %s for session ID %s: %s",
-                agent_runtime.agent_type,
-                session_id,
-                str(e),
-            )
-            raise AgentInvocationError(
-                f"Failed to invoke agent runtime {agent_runtime.agent_type}"
-            ) from e
-
 
 def agent_communication_service() -> AgentCommunicationService:
     """Dependency injector for AgentCommunicationService"""

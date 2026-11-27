@@ -1,3 +1,7 @@
+"""
+API endpoints for the daily messaging sessions with the Tutor Agent.
+"""
+
 from fastapi import APIRouter, Depends, HTTPException
 
 from config.auth import get_cognito_sub
@@ -17,10 +21,10 @@ from v1.service.agent_communication import (
     agent_communication_service,
 )
 
-daily_router = APIRouter(prefix="/daily", tags=["daily"])
+chat_router = APIRouter(prefix="/daily/chat", tags=["daily"])
 
 
-@daily_router.post("/initialize")
+@chat_router.post("/initialize")
 async def initialize_daily(
     request: InitializeDailyRequest,
     user_sub: str = Depends(get_cognito_sub),
@@ -47,7 +51,7 @@ async def initialize_daily(
     )
 
 
-@daily_router.post("/continue")
+@chat_router.post("/continue")
 async def continue_daily(
     request: ContinueDailyRequest,
     user_sub: str = Depends(get_cognito_sub),

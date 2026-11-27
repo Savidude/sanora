@@ -56,5 +56,6 @@ class TutorState(TypedDict):
     scenario: str
     story_states: Annotated[dict[int, StoryStateValue], _assign_once]
     current_story_state: int = 1
+    story_complete: bool = False
     fallback_context: FallbackContext | None
     fallback_attempts: int

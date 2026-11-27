@@ -45,7 +45,10 @@ def state_evaluator(state: TutorState) -> Command:
     evaluation = llm.invoke(messages)
     user_decision_match = evaluation.user_decision_match
     next_story_state = current_story_state + int(user_decision_match)
-    update = {"current_story_state": next_story_state}
+    update = {
+        "current_story_state": next_story_state,
+        "story_complete": next_story_state not in state["story_states"],
+    }
 
     if not user_decision_match:
         return Command(update=update, goto="force_decision_gate")

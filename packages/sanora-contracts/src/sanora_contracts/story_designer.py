@@ -22,5 +22,6 @@ class StoryDesignerResponse(BaseModel):
     """Response returned by the StoryDesigner AgentCore runtime."""
 
     scenario: str
+    title: str = ""
     story_states: dict[int, StoryTurnSummary] = Field(default_factory=dict)
     grammar_progress: list[GrammarConceptProgress] = Field(default_factory=list)

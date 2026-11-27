@@ -70,4 +70,6 @@ class TutorResponse(BaseModel):
     message_en: Any
     hints: list[TutorHint]
     current_story_state: int
+    total_story_states: int
+    story_complete: bool
     response_review: TutorResponseReview | None = None

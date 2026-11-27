@@ -19,6 +19,7 @@ SESSION_TTL = timedelta(days=7)
 PENDING_STATUS = "pending"
 ACTIVE_STATUS = "active"
 FAILED_STATUS = "failed"
+COMPLETE_STATUS = "complete"
 
 
 class SessionRegistry:
@@ -164,21 +165,35 @@ class SessionRegistry:
 
         return item
 
-    def touch_session(self, *, user_sub: str, session_id: str) -> None:
-        """Update activity time while preserving the ownership check."""
+    def touch_session(
+        self,
+        *,
+        user_sub: str,
+        session_id: str,
+        current_story_state: int,
+        story_complete: bool,
+    ) -> None:
+        """Update activity, story state, and completion status."""
         now = int(datetime.now(timezone.utc).timestamp())
         try:
             self.table.update_item(
                 Key=self._key(user_sub, session_id),
-                UpdateExpression="SET last_seen_at = :last_seen",
+                UpdateExpression=(
+                    "SET #status = :status, last_seen_at = :last_seen, "
+                    "current_story_state = :current_story_state"
+                ),
                 ConditionExpression=(
                     "#status = :active AND expires_at > :now"
                 ),
                 ExpressionAttributeNames={"#status": "status"},
                 ExpressionAttributeValues={
                     ":active": ACTIVE_STATUS,
+                    ":status": (
+                        COMPLETE_STATUS if story_complete else ACTIVE_STATUS
+                    ),
                     ":now": now,
                     ":last_seen": datetime.now(timezone.utc).isoformat(),
+                    ":current_story_state": current_story_state,
                 },
             )
         except ClientError as error:

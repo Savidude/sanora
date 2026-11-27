@@ -28,3 +28,10 @@ sanora-contracts = { path = "../packages/sanora-contracts" }
 
 [tool.setuptools.packages.find]
 where = ["."]
+
+[tool.setuptools.package-data]
+story_designer = [
+    "curriculum/*/level.json",
+    "curriculum/*/grammar_concepts/*.json",
+    "curriculum/*/word_categories/*.json",
+]

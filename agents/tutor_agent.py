@@ -71,6 +71,7 @@ def invoke(payload: dict, context) -> dict:
         graph_input = {
             "story_states": story_states,
             "current_story_state": 1,
+            "story_complete": False,
             "scenario": payload["scenario"],
             "fallback_context": None,
             "fallback_attempts": 0,
@@ -92,6 +93,8 @@ def invoke(payload: dict, context) -> dict:
         message_en=response["messages_english"][-1].content,
         hints=[hint.model_dump(mode="json") for hint in response["translation"].hints],
         current_story_state=response["current_story_state"],
+        total_story_states=len(response["story_states"]),
+        story_complete=response["story_complete"],
         response_review=(
             response_review.model_dump(mode="json")
             if response_review is not None

@@ -395,18 +395,10 @@ class AgentMessagingStack(Stack):
 
         api_res = messaging_api.root.add_resource("api")
         v1_res = api_res.add_resource("v1")
-        chat_res = v1_res.add_resource("chat")
-        message_res = chat_res.add_resource("message")
-
-        message_res.add_method(
-            "POST",
-            apigw.LambdaIntegration(messaging_function, proxy=True),
-            authorization_type=apigw.AuthorizationType.COGNITO,
-            authorizer=authorizer,
-        )
 
         daily_res = v1_res.add_resource("daily")
-        initialize_res = daily_res.add_resource("initialize")
+        chat_res = daily_res.add_resource("chat")
+        initialize_res = chat_res.add_resource("initialize")
         initialize_res.add_method(
             "POST",
             apigw.LambdaIntegration(messaging_function, proxy=True),
@@ -414,9 +406,19 @@ class AgentMessagingStack(Stack):
             authorizer=authorizer,
         )
 
-        continue_res = daily_res.add_resource("continue")
+        continue_res = chat_res.add_resource("continue")
         continue_res.add_method(
             "POST",
+            apigw.LambdaIntegration(messaging_function, proxy=True),
+            authorization_type=apigw.AuthorizationType.COGNITO,
+            authorizer=authorizer,
+        )
+
+        selection_res = daily_res.add_resource("select")
+        calendar_res = selection_res.add_resource("calendar")
+        month_res = calendar_res.add_resource("{month}")
+        month_res.add_method(
+            "GET",
             apigw.LambdaIntegration(messaging_function, proxy=True),
             authorization_type=apigw.AuthorizationType.COGNITO,
             authorizer=authorizer,

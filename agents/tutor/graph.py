@@ -33,15 +33,29 @@ builder.add_edge("facilitator", "translator")
 builder.add_edge("fallback_facilitator", "translator")
 builder.add_edge("translator", END)
 
-checkpoint_table_name = os.getenv("TUTOR_CHECKPOINT_TABLE_NAME")
-if not checkpoint_table_name:
-    raise RuntimeError("TUTOR_CHECKPOINT_TABLE_NAME is not configured")
+_CHECKPOINT_TTL_SECONDS = 30 * 24 * 60 * 60
 
-checkpointer = DynamoDBSaver(
-    table_name=checkpoint_table_name,
-    region_name=os.getenv("AWS_REGION", "eu-central-1"),
-    ttl_seconds=30 * 24 * 60 * 60,
-    enable_checkpoint_compression=True,
-)
 
-graph = builder.compile(checkpointer=checkpointer)
+def _checkpointer() -> DynamoDBSaver | None:
+    """Choose persistence for the process that imports this graph.
+
+    `langgraph dev` sets LANGSMITH_LANGGRAPH_API_VARIANT=local_dev before
+    import and refuses to load a graph that already has a checkpointer.
+    AgentCore leaves that variable unset, so the deployed graph keeps DynamoDB.
+    """
+    if os.getenv("LANGSMITH_LANGGRAPH_API_VARIANT") == "local_dev":
+        return None
+
+    checkpoint_table_name = os.getenv("TUTOR_CHECKPOINT_TABLE_NAME")
+    if not checkpoint_table_name:
+        raise RuntimeError("TUTOR_CHECKPOINT_TABLE_NAME is not configured")
+
+    return DynamoDBSaver(
+        table_name=checkpoint_table_name,
+        region_name=os.getenv("AWS_REGION", "eu-central-1"),
+        ttl_seconds=_CHECKPOINT_TTL_SECONDS,
+        enable_checkpoint_compression=True,
+    )
+
+
+graph = builder.compile(checkpointer=_checkpointer())
