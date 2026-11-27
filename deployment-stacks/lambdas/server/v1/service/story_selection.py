@@ -10,12 +10,13 @@ import boto3
 from boto3.dynamodb.conditions import Key
 
 from exceptions import StorySelectionError
-from v1.models.story_selection import StorySelection
+from v1.models.story_selection import StoryGrammarConcept, StorySelection
 
 DATE_INDEX_NAME = "DateIndex"
 ACTIVE_STATUS = "active"
 COMPLETE_STATUS = "complete"
-VISIBLE_STATUSES = {ACTIVE_STATUS, COMPLETE_STATUS}
+CONCEPT_SK_PREFIX = "CONCEPT#"
+VISIBLE_STATUSES ={ACTIVE_STATUS, COMPLETE_STATUS}
 
 
 class StorySelectionService:
@@ -60,11 +61,13 @@ class StorySelectionService:
             if story.get("id") is not None
         }
         sessions = self._get_latest_sessions(user_sub, story_ids)
+        concepts = self._get_grammar_concepts(story_ids)
 
         return [
             self._build_story_selection(
                 story,
                 sessions.get(str(story.get("id"))),
+                concepts.get(str(story.get("id")), []),
             )
             for story in stories
         ]
@@ -121,6 +124,34 @@ class StorySelectionService:
             raise StorySelectionError(
                 "Failed to query stories for the requested month"
             ) from error
+
+    def _get_grammar_concepts(
+        self,
+        story_ids: set[str],
+    ) -> dict[str, list[StoryGrammarConcept]]:
+        """Return the grammar concepts stored for each story."""
+        concepts: dict[str, list[StoryGrammarConcept]] = {}
+        try:
+            for story_id in story_ids:
+                items = self._query_all(
+                    self.story_table,
+                    KeyConditionExpression=Key("PK").eq(f"STORY#{story_id}")
+                    & Key("SK").begins_with(CONCEPT_SK_PREFIX),
+                )
+                concepts[story_id] = [
+                    StoryGrammarConcept(
+                        grammar_concept_code=str(item["grammar_concept_code"]),
+                        identified=bool(item.get("identified", False)),
+                    )
+                    for item in items
+                    if item.get("grammar_concept_code") is not None
+                ]
+        except Exception as error:
+            raise StorySelectionError(
+                "Failed to query grammar concepts for the stories"
+            ) from error
+
+        return concepts
 
     def _get_latest_sessions(
         self,
@@ -204,6 +235,7 @@ class StorySelectionService:
     def _build_story_selection(
         story: dict[str, Any],
         session: dict[str, Any] | None,
+        grammar_concepts: list[StoryGrammarConcept] | None = None,
     ) -> StorySelection:
         """Combine story metadata with normalized session progress."""
         status = (
@@ -234,6 +266,7 @@ class StorySelectionService:
             ),
             status=normalized_status,
             current_story_state=current_story_state,
+            grammar_concepts=grammar_concepts or [],
         )
 
 
