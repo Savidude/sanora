@@ -1,12 +1,16 @@
 """Contains nodes responsible for orchestrating the agents in the Story Designer."""
 
 import os
-from langchain_core.messages import SystemMessage
 
+from langchain_aws import ChatBedrockConverse
+from langchain_core.messages import HumanMessage, SystemMessage
+
+from ..characters import LlmModel
 from ..models.curriculum import Curriculum
 from ..models.progress import GrammarConceptProgress, Progress, WordCategoryProgress
 from ..state import StoryState
 from .narrator import narrator_fan_out
+from .util import extract_text
 
 CURRICULUM: Curriculum = Curriculum.load()
 
@@ -55,7 +59,37 @@ def check_ending(state: StoryState) -> dict:
 
 
 def wrap_story(state: StoryState) -> dict:
-    """Wrap up the story by compiling the full story text from the story lines."""
+    """Wrap up the story by compiling the story and generating a title from its summaries."""
     lines = state.get("story_lines", [])
     formatted = "\n\n".join(lines)
-    return {"full_story": formatted}
+
+    turn_summaries = state.get("turn_summaries", {})
+    summary_text = "\n\n".join(
+        f"Turn {turn}:\n"
+        f"Event: {summary.event}\n"
+        f"Protagonist decision: {summary.protagonist_decision}"
+        for turn, summary in sorted(turn_summaries.items())
+    )
+    if not summary_text:
+        summary_text = "No turn summaries are available."
+
+    title_llm = ChatBedrockConverse(
+        model_id=LlmModel.AMAZON_NOVA_MICRO,
+        max_tokens=64,
+    )
+    title_response = title_llm.invoke(
+        [
+            SystemMessage(
+                content=(
+                    "You are a creative story title generator. "
+                    "Create one concise, evocative title based on all the supplied "
+                    "turn summaries. Return only the title, without quotation marks, "
+                    "Markdown, or any explanation."
+                )
+            ),
+            HumanMessage(content=summary_text),
+        ]
+    )
+    title = extract_text(title_response.content).strip()
+
+    return {"full_story": formatted, "title": title}

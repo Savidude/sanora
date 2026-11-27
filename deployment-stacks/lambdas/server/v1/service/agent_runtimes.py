@@ -1,7 +1,5 @@
 """Collection of AI agents that have been deployed"""
 
-from enum import Enum
-
 import boto3
 
 

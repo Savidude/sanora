@@ -398,7 +398,7 @@ created by the API and are scoped to the authenticated Cognito user.
 #### Initialize a Daily Tutor Session
 
 ```http
-POST /api/v1/daily/initialize
+POST /api/v1/daily/chat/initialize
 ```
 
 **Request body:**
@@ -415,7 +415,7 @@ Keep that ID and send it with each continuation request.
 #### Continue a Daily Tutor Session
 
 ```http
-POST /api/v1/daily/continue
+POST /api/v1/daily/chat/continue
 ```
 
 **Request body:**
@@ -447,7 +447,7 @@ API_URL=$(aws ssm get-parameter \
   --output text)
 
 # Use a valid Cognito JWT token
-curl -X POST ${API_URL}api/v1/daily/initialize \
+curl -X POST ${API_URL}api/v1/daily/chat/initialize \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer your-cognito-jwt-token" \
   -d '{
@@ -458,7 +458,7 @@ curl -X POST ${API_URL}api/v1/daily/initialize \
 Use the returned `session_id` for the next request:
 
 ```bash
-curl -X POST ${API_URL}api/v1/daily/continue \
+curl -X POST ${API_URL}api/v1/daily/chat/continue \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer your-cognito-jwt-token" \
   -d '{

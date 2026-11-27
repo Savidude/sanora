@@ -42,6 +42,7 @@ def _store_story_response(
             "entity_type": "STORY",
             "id": story_id,
             "created_at": created_at,
+            "total_story_states": len(response_data.story_states),
             "date_index_pk": f"MONTH#{created_at[:7]}",
             "date_index_sk": f"{created_at}#{story_id}",
         }

@@ -40,3 +40,4 @@ class StoryState(TypedDict):
     wind_down_turns: int
     wind_down: bool
     full_story: str
+    title: str
