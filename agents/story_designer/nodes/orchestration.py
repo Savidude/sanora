@@ -1,7 +1,5 @@
 """Contains nodes responsible for orchestrating the agents in the Story Designer."""
 
-import os
-
 from langchain_aws import ChatBedrockConverse
 from langchain_core.messages import HumanMessage, SystemMessage
 
@@ -10,7 +8,7 @@ from ..models.curriculum import Curriculum
 from ..models.progress import GrammarConceptProgress, Progress, WordCategoryProgress
 from ..state import StoryState
 from .narrator import narrator_fan_out
-from .util import extract_text
+from .util import extract_text, get_max_story_turns, get_wind_down_turn_limit
 
 CURRICULUM: Curriculum = Curriculum.load()
 
@@ -49,9 +47,16 @@ def initialise_story(state: StoryState) -> dict:  # pylint: disable=unused-argum
 def check_ending(state: StoryState) -> dict:
     """Check if the story should be wrapped up based on the wind down flag and turn count,
     and either trigger the wrap up or fan out to the narrator for the next iteration.
+
+    The story is always wrapped up once the maximum number of turns is reached, regardless
+    of grammar coverage or wind-down progress.
     """
-    if state.get("wind_down", False) and state.get("wind_down_turns", 0) >= int(
-        os.getenv("WIND_DOWN_TURN_LIMIT")
+    if state.get("turn_count", 0) >= get_max_story_turns():
+        return "wrap_story"
+
+    if (
+        state.get("wind_down", False)
+        and state.get("wind_down_turns", 0) >= get_wind_down_turn_limit()
     ):
         return "wrap_story"
 
