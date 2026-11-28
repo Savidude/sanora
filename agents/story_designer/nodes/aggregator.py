@@ -3,6 +3,7 @@
 import os
 
 from ..state import StoryState
+from ..models.content import PhraseAnalysis
 from ..models.progress import Progress
 
 
@@ -12,7 +13,8 @@ def aggregator(state: StoryState) -> dict:
     """
 
     analysis = state["pending_analyses"]
-    progress: Progress = state["progress"]
+    # Work on a copy so the incoming state is never mutated in place.
+    progress: Progress = state["progress"].model_copy(deep=True)
 
     grammar_counts: dict[str, int] = {}
     for gf in analysis.grammar_findings:
@@ -37,6 +39,6 @@ def aggregator(state: StoryState) -> dict:
     ) < int(os.getenv("WIND_DOWN_GRAMMAR_CONCEPT_THRESHOLD"))
     return {
         "progress": progress,
-        "pending_analyses": [],
+        "pending_analyses": PhraseAnalysis(),
         "wind_down": wind_down,
     }

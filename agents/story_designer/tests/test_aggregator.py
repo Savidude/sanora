@@ -216,6 +216,7 @@ def test_aggregator_empty_findings(progress_single_grammar):
     assert progress_single_grammar.grammar_concept_progress[0].identified is False
 
     result = aggregator(state)
+    progress_single_grammar = result["progress"]
 
     # Should return a dict (though aggregator doesn't explicitly return anything)
     assert isinstance(result, (dict, type(None)))
@@ -247,7 +248,7 @@ def test_aggregator_single_grammar_finding(
     assert progress_single_grammar.grammar_concept_progress[0].total_findings == 0
     assert progress_single_grammar.grammar_concept_progress[0].identified is False
 
-    aggregator(state)
+    progress_single_grammar = aggregator(state)["progress"]
 
     # Check that grammar progress was updated
     assert progress_single_grammar.grammar_concept_progress[0].total_findings == 1
@@ -277,7 +278,7 @@ def test_aggregator_multiple_grammar_findings(
     assert progress_multiple_grammar.grammar_concept_progress[0].total_findings == 0
     assert progress_multiple_grammar.grammar_concept_progress[1].total_findings == 0
 
-    aggregator(state)
+    progress_multiple_grammar = aggregator(state)["progress"]
 
     # Check that both grammar concepts were updated
     assert progress_multiple_grammar.grammar_concept_progress[0].total_findings == 1
@@ -308,7 +309,7 @@ def test_aggregator_single_word_finding(
     # Assert initial state
     assert progress_single_word.word_category_progress[0].total_occurrences == 0
 
-    aggregator(state)
+    progress_single_word = aggregator(state)["progress"]
 
     # Check that word category progress was updated
     assert progress_single_word.word_category_progress[0].total_occurrences == 1
@@ -337,7 +338,7 @@ def test_aggregator_multiple_word_findings(
     assert progress_multiple_word.word_category_progress[0].total_occurrences == 0
     assert progress_multiple_word.word_category_progress[1].total_occurrences == 0
 
-    aggregator(state)
+    progress_multiple_word = aggregator(state)["progress"]
 
     # Check that both word categories were updated
     assert progress_multiple_word.word_category_progress[0].total_occurrences == 1
@@ -367,7 +368,7 @@ def test_aggregator_mixed_findings(progress_mixed, phrase_analysis_mixed):
     assert progress_mixed.word_category_progress[0].total_occurrences == 0
     assert progress_mixed.word_category_progress[1].total_occurrences == 0
 
-    aggregator(state)
+    progress_mixed = aggregator(state)["progress"]
 
     # Check that both grammar concepts were updated
     assert progress_mixed.grammar_concept_progress[0].total_findings == 1
@@ -410,7 +411,7 @@ def test_aggregator_duplicate_grammar_findings(progress_multiple_grammar):
     # Assert initial state
     assert progress_multiple_grammar.grammar_concept_progress[0].total_findings == 0
 
-    aggregator(state)
+    progress_multiple_grammar = aggregator(state)["progress"]
 
     # The same concept should be counted twice
     assert progress_multiple_grammar.grammar_concept_progress[0].total_findings == 2
@@ -440,7 +441,7 @@ def test_aggregator_duplicate_word_findings(progress_multiple_word):
     # Assert initial state
     assert progress_multiple_word.word_category_progress[0].total_occurrences == 0
 
-    aggregator(state)
+    progress_multiple_word = aggregator(state)["progress"]
 
     # The same category should be counted twice
     assert progress_multiple_word.word_category_progress[0].total_occurrences == 2
@@ -484,7 +485,7 @@ def test_aggregator_accumulates_grammar_findings():
     # Assert initial state
     assert progress.grammar_concept_progress[0].total_findings == 5
 
-    aggregator(state)
+    progress = aggregator(state)["progress"]
 
     # Should accumulate to existing findings
     assert progress.grammar_concept_progress[0].total_findings == 6
@@ -521,7 +522,7 @@ def test_aggregator_accumulates_word_findings():
     # Assert initial state
     assert progress.word_category_progress[0].total_occurrences == 3
 
-    aggregator(state)
+    progress = aggregator(state)["progress"]
 
     # Should accumulate to existing occurrences
     assert progress.word_category_progress[0].total_occurrences == 4
@@ -571,7 +572,7 @@ def test_aggregator_multiple_concepts_different_counts():
     assert progress.grammar_concept_progress[1].total_findings == 0
     assert progress.grammar_concept_progress[2].total_findings == 0
 
-    aggregator(state)
+    progress = aggregator(state)["progress"]
 
     # Check that each concept has the correct count
     assert progress.grammar_concept_progress[0].total_findings == 2  # personal_pronouns
@@ -603,9 +604,32 @@ def test_aggregator_doesnt_modify_unrelated_state(
         "wind_down": False,
     }
 
-    aggregator(state)
+    progress_single_grammar = aggregator(state)["progress"]
 
     # Verify other state fields weren't modified
     assert state["story_lines"] == original_story_lines
     assert state["narrator_candidates"] == original_narrator_candidates
     assert state["wind_down"] is False
+
+
+def test_aggregator_does_not_mutate_input_progress(
+    progress_single_grammar, phrase_analysis_single_grammar
+):
+    """Test that aggregator returns updated progress without mutating the input state."""
+    state: StoryState = {
+        "messages": [HumanMessage(content="test")],
+        "story_lines": [],
+        "narrator_candidates": [],
+        "inspector_results": [],
+        "progress": progress_single_grammar,
+        "pending_analyses": phrase_analysis_single_grammar,
+        "wind_down": False,
+    }
+
+    result = aggregator(state)
+
+    assert result["progress"] is not progress_single_grammar
+    assert result["progress"].grammar_concept_progress[0].total_findings == 1
+    assert progress_single_grammar.grammar_concept_progress[0].total_findings == 0
+    assert progress_single_grammar.grammar_concept_progress[0].identified is False
+    assert result["pending_analyses"] == PhraseAnalysis()

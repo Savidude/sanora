@@ -33,7 +33,6 @@ builder.add_edge("decider", "aggregator")
 builder.add_edge("decider", "protagonist_turn")
 builder.add_edge("aggregator", "summarizer")
 builder.add_edge("protagonist_turn", "summarizer")
-builder.add_edge("protagonist_turn", "summarizer")
 builder.add_conditional_edges(
     "summarizer",
     check_ending,
