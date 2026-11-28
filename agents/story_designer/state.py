@@ -37,7 +37,9 @@ class StoryState(TypedDict):
     pending_analyses: PhraseAnalysis
     turn_count: int
     turn_summaries: dict[int, StoryTurnSummary]
-    wind_down_turns: int
     wind_down: bool
+    # First turn (1-indexed) played in wind-down mode; set when wind-down is triggered.
+    wind_down_start_turn: int
     full_story: str
+    ending: str
     title: str

@@ -57,4 +57,6 @@ def state_evaluator(state: TutorState) -> Command:
     update["fallback_attempts"] = 0
     if next_story_state in state["story_states"]:
         return Command(update=update, goto="facilitator")
+    if state.get("ending"):
+        return Command(update=update, goto="story_ending")
     return Command[str](update=update, goto=END)

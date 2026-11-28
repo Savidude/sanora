@@ -19,22 +19,20 @@ def opening_scene_only() -> list[str]:
 
 
 def test_build_messages_for_character_with_opening_scene_only(opening_scene_only):
-    """Test that the opening scene is correctly added as a human message and there are no
-    AI messages when there are no previous messages from the Narrator."""
-    # messages before the Narrator's turn
-    messaages = build_messages_for_character(
+    """Test that the system prompt and the opening scene are added as system messages when
+    there are no previous messages."""
+    messages = build_messages_for_character(
         story_lines=opening_scene_only,
         speaker_name=NARRATOR_NAME,
         other_name=PROTAGONIST_NAME,
         system_prompt=NARRATOR_SYSTEM_PROMPT,
-        wind_down=False,
     )
 
-    assert len(messaages) == 2
-    assert isinstance(messaages[0], SystemMessage)
-    assert messaages[0].content == NARRATOR_SYSTEM_PROMPT
-    assert isinstance(messaages[1], HumanMessage)
-    assert messaages[1].content == opening_scene_only[0]
+    assert len(messages) == 2
+    assert isinstance(messages[0], SystemMessage)
+    assert messages[0].content == NARRATOR_SYSTEM_PROMPT
+    assert isinstance(messages[1], SystemMessage)
+    assert messages[1].content == opening_scene_only[0]
 
 
 @pytest.fixture
@@ -48,30 +46,24 @@ def one_narrator_message() -> list[str]:
 
 
 def test_build_messages_for_character_with_one_narrator_message(one_narrator_message):
-    """Test that the opening scene is correctly added as a human message and the
-    previous Narrator message is correctly added as an AI message when there is one
-    previous message from the Narrator, for the Protagonist's turn."""
-    # messages for before Protagonist's response
-    messaages = build_messages_for_character(
+    """Test that, for the Protagonist's turn, the Narrator's message is a human message."""
+    messages = build_messages_for_character(
         story_lines=one_narrator_message,
         speaker_name=PROTAGONIST_NAME,
         other_name=NARRATOR_NAME,
         system_prompt=PROTAGONIST_SYSTEM_PROMPT,
-        wind_down=False,
     )
 
-    assert len(messaages) == 3
-    assert isinstance(messaages[0], SystemMessage)
-    assert messaages[0].content == PROTAGONIST_SYSTEM_PROMPT
-    assert isinstance(messaages[1], HumanMessage)
+    assert len(messages) == 3
+    assert isinstance(messages[0], SystemMessage)
+    assert messages[0].content == PROTAGONIST_SYSTEM_PROMPT
+    assert isinstance(messages[1], SystemMessage)
+    assert messages[1].content == one_narrator_message[0]
+    assert isinstance(messages[2], HumanMessage)
     assert (
-        messaages[1].content == one_narrator_message[0]
-    )  # opening scene as human message
-    assert isinstance(messaages[2], HumanMessage)
-    assert (
-        messaages[2].content
+        messages[2].content
         == one_narrator_message[1][len(f"{NARRATOR_NAME}:") :].strip()
-    )  # narrator message as human message
+    )
 
 
 @pytest.fixture
@@ -88,50 +80,61 @@ def one_protagonist_message() -> list[str]:
 def test_build_messages_for_character_with_one_protagonist_message(
     one_protagonist_message,
 ):
-    """Test that the opening scene is correctly added as a human message, the previous
-    Narrator message is correctly added as an AI message, and the previous
-    Protagonist message is correctly added as a human message when there is one
-    previous message from the Narrator and one previous message from the Protagonist,
-    for the Narrator's turn."""
-    # messages for the Narrator's next turn in response to the Protagonist's message
-    messaages = build_messages_for_character(
+    """Test that, for the Narrator's turn, its own previous message is an AI message and
+    the Protagonist's message is a human message."""
+    messages = build_messages_for_character(
         story_lines=one_protagonist_message,
         speaker_name=NARRATOR_NAME,
         other_name=PROTAGONIST_NAME,
         system_prompt=NARRATOR_SYSTEM_PROMPT,
-        wind_down=False,
     )
 
-    assert len(messaages) == 4
-    assert isinstance(messaages[0], SystemMessage)
-    assert messaages[0].content == NARRATOR_SYSTEM_PROMPT
-    assert isinstance(messaages[1], HumanMessage)
+    assert len(messages) == 4
+    assert isinstance(messages[0], SystemMessage)
+    assert messages[0].content == NARRATOR_SYSTEM_PROMPT
+    assert isinstance(messages[1], SystemMessage)
+    assert messages[1].content == one_protagonist_message[0]
+    assert isinstance(messages[2], AIMessage)
     assert (
-        messaages[1].content == one_protagonist_message[0]
-    )  # opening scene as human message
-    assert isinstance(messaages[2], AIMessage)
-    assert (
-        messaages[2].content
+        messages[2].content
         == one_protagonist_message[1][len(f"{NARRATOR_NAME}:") :].strip()
-    )  # narrator message as AI message
-    assert isinstance(messaages[3], HumanMessage)
+    )
+    assert isinstance(messages[3], HumanMessage)
     assert (
-        messaages[3].content
+        messages[3].content
         == one_protagonist_message[2][len(f"{PROTAGONIST_NAME}:") :].strip()
-    )  # protagonist message as human message
+    )
 
 
-def test_wind_down_in_system_prompt(one_protagonist_message):
-    """Test that the system prompt is correctly augmented with wind-down instructions"""
-    # system prompt should be augmented with wind-down instructions when wind_down=True
+def test_turn_note_is_appended_as_last_human_message(one_protagonist_message):
+    """Test that a turn note is added after the latest line as a human message, and that the
+    system prompt is left unchanged."""
     messages = build_messages_for_character(
-        story_lines=[one_protagonist_message],
+        story_lines=one_protagonist_message,
         speaker_name=NARRATOR_NAME,
         other_name=PROTAGONIST_NAME,
         system_prompt=NARRATOR_SYSTEM_PROMPT,
-        wind_down=True,
+        turn_note="The story ends in 2 turns.",
     )
 
-    assert isinstance(messages[0], SystemMessage)
-    assert NARRATOR_SYSTEM_PROMPT in messages[0].content
-    assert "WIND-DOWN PHASE" in messages[0].content
+    assert len(messages) == 5
+    assert messages[0].content == NARRATOR_SYSTEM_PROMPT
+    assert isinstance(messages[-1], HumanMessage)
+    assert messages[-1].content == "[Story direction: The story ends in 2 turns.]"
+    assert not any(
+        "Story direction" in m.content
+        for m in messages
+        if isinstance(m, SystemMessage)
+    )
+
+
+def test_no_turn_note_by_default(one_protagonist_message):
+    """Test that no story direction is added when no turn note is given."""
+    messages = build_messages_for_character(
+        story_lines=one_protagonist_message,
+        speaker_name=NARRATOR_NAME,
+        other_name=PROTAGONIST_NAME,
+        system_prompt=NARRATOR_SYSTEM_PROMPT,
+    )
+
+    assert not any("Story direction" in m.content for m in messages)

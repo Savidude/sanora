@@ -64,6 +64,7 @@ def invoke(payload: dict) -> dict:
     response = StoryDesignerResponse(
         scenario=result.get("story_opening", ""),
         title=result.get("title", ""),
+        ending=result.get("ending", ""),
         story_states=result.get("turn_summaries") or {},
         grammar_progress=(
             progress.model_dump(mode="json").get("grammar_concept_progress", [])

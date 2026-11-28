@@ -8,7 +8,7 @@ from ..models.curriculum import Curriculum
 from ..models.progress import GrammarConceptProgress, Progress, WordCategoryProgress
 from ..state import StoryState
 from .narrator import narrator_fan_out
-from .util import extract_text, get_max_story_turns, get_wind_down_turn_limit
+from .util import extract_text, get_final_turn
 
 CURRICULUM: Curriculum = Curriculum.load()
 
@@ -44,27 +44,23 @@ def initialise_story(state: StoryState) -> dict:  # pylint: disable=unused-argum
     }
 
 
-def check_ending(state: StoryState) -> dict:
-    """Check if the story should be wrapped up based on the wind down flag and turn count,
-    and either trigger the wrap up or fan out to the narrator for the next iteration.
+def check_ending(state: StoryState) -> str | list:
+    """Decide whether the story should end, and either route to the narrator's epilogue or
+    fan out to the narrator for the next turn.
 
-    The story is always wrapped up once the maximum number of turns is reached, regardless
-    of grammar coverage or wind-down progress.
+    The story ends once the final turn has been played: the last wind-down turn, or the
+    maximum number of turns, whichever comes first. The cap applies regardless of grammar
+    coverage or wind-down progress. The epilogue does not count toward the cap.
     """
-    if state.get("turn_count", 0) >= get_max_story_turns():
-        return "wrap_story"
-
-    if (
-        state.get("wind_down", False)
-        and state.get("wind_down_turns", 0) >= get_wind_down_turn_limit()
-    ):
-        return "wrap_story"
+    if state.get("turn_count", 0) >= get_final_turn(state):
+        return "narrator_epilogue"
 
     return narrator_fan_out(state)
 
 
 def wrap_story(state: StoryState) -> dict:
-    """Wrap up the story by compiling the story and generating a title from its summaries."""
+    """Wrap up the story by compiling the story and generating a title from its summaries and
+    ending."""
     lines = state.get("story_lines", [])
     formatted = "\n\n".join(lines)
 
@@ -78,6 +74,10 @@ def wrap_story(state: StoryState) -> dict:
     if not summary_text:
         summary_text = "No turn summaries are available."
 
+    ending = state.get("ending", "")
+    if ending:
+        summary_text = f"{summary_text}\n\nEnding:\n{ending}"
+
     title_llm = ChatBedrockConverse(
         model_id=LlmModel.AMAZON_NOVA_MICRO,
         max_tokens=64,
@@ -88,8 +88,8 @@ def wrap_story(state: StoryState) -> dict:
                 content=(
                     "You are a creative story title generator. "
                     "Create one concise, evocative title based on all the supplied "
-                    "turn summaries. Return only the title, without quotation marks, "
-                    "Markdown, or any explanation."
+                    "turn summaries and the ending. Return only the title, without "
+                    "quotation marks, Markdown, or any explanation."
                 )
             ),
             HumanMessage(content=summary_text),

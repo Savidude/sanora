@@ -23,5 +23,6 @@ class StoryDesignerResponse(BaseModel):
 
     scenario: str
     title: str = ""
+    ending: str = ""
     story_states: dict[int, StoryTurnSummary] = Field(default_factory=dict)
     grammar_progress: list[GrammarConceptProgress] = Field(default_factory=list)

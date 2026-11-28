@@ -51,12 +51,16 @@ def _build_story_so_far(
 def summarizer(state: StoryState) -> dict:
     """Invoke the summarizer LLM to generate a concise summary of the latest turn in the story."""
 
-    llm = ChatBedrockConverse(
-        model_id=LlmModel.ANTHROPIC_CLAUDE_HAIKU_4_5, max_tokens=1048
-    ).with_structured_output(
-        StoryTurnSummary,
-        method="json_schema",
-    ).with_retry(stop_after_attempt=3)
+    llm = (
+        ChatBedrockConverse(
+            model_id=LlmModel.ANTHROPIC_CLAUDE_HAIKU_4_5, max_tokens=1048
+        )
+        .with_structured_output(
+            StoryTurnSummary,
+            method="function_calling",
+        )
+        .with_retry(stop_after_attempt=3)
+    )
 
     story_lines = state.get("story_lines", [])
     current_story = state.get("turn_summaries") or {}
@@ -84,8 +88,4 @@ def summarizer(state: StoryState) -> dict:
     updated_turn_summaries = dict[int, StoryTurnSummary](current_story)
     updated_turn_summaries[state.get("turn_count", 0)] = summary
 
-    updated_summaries: dict = {"turn_summaries": updated_turn_summaries}
-    if state.get("wind_down", False):
-        updated_summaries["wind_down_turns"] = state.get("wind_down_turns", 0) + 1
-
-    return updated_summaries
+    return {"turn_summaries": updated_turn_summaries}

@@ -5,6 +5,7 @@ from langgraph.graph import END, START, StateGraph
 
 from .nodes.aggregator import aggregator
 from .nodes.decider import decider
+from .nodes.epilogue import narrator_epilogue
 from .nodes.inspector import inspector, inspector_fan_out
 from .nodes.narrator import narrator_fan_out, narrator_variation
 from .nodes.orchestration import check_ending, initialise_story, wrap_story
@@ -21,6 +22,7 @@ builder.add_node("decider", decider)
 builder.add_node("aggregator", aggregator)
 builder.add_node("protagonist_turn", protagonist_turn)
 builder.add_node("summarizer", summarizer)
+builder.add_node("narrator_epilogue", narrator_epilogue)
 builder.add_node("wrap_story", wrap_story)
 
 builder.add_edge(START, "initialise_story")
@@ -36,8 +38,9 @@ builder.add_edge("protagonist_turn", "summarizer")
 builder.add_conditional_edges(
     "summarizer",
     check_ending,
-    ["wrap_story", "narrator_variation"],
+    ["narrator_epilogue", "narrator_variation"],
 )
+builder.add_edge("narrator_epilogue", "wrap_story")
 builder.add_edge("wrap_story", END)
 
 graph = builder.compile()
