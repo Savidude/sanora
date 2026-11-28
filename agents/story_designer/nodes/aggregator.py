@@ -5,6 +5,7 @@ import os
 from ..state import StoryState
 from ..models.content import PhraseAnalysis
 from ..models.progress import Progress
+from .util import get_max_story_turns, get_wind_down_turn_limit
 
 
 def aggregator(state: StoryState) -> dict:
@@ -34,9 +35,21 @@ def aggregator(state: StoryState) -> dict:
     for word_category_code, count in word_counts.items():
         progress.update_word_category_progress(word_category_code, count)
 
-    wind_down = state.get("wind_down", False) or len(
+    grammar_coverage_reached = len(
         progress.get_unidentified_grammar_concepts()
     ) < int(os.getenv("WIND_DOWN_GRAMMAR_CONCEPT_THRESHOLD"))
+
+    # Start winding down early enough that the full wind-down phase fits within the
+    # maximum number of turns. The aggregator runs alongside the protagonist, so the
+    # turn currently being played is turn_count + 1.
+    current_turn = state.get("turn_count", 0) + 1
+    turn_budget_reached = (
+        current_turn > get_max_story_turns() - get_wind_down_turn_limit()
+    )
+
+    wind_down = (
+        state.get("wind_down", False) or grammar_coverage_reached or turn_budget_reached
+    )
     return {
         "progress": progress,
         "pending_analyses": PhraseAnalysis(),

@@ -1,6 +1,20 @@
 """Utility functions for the Story Designer nodes"""
 
+import os
+
 from ..models.progress import GrammarConceptProgress, WordCategoryProgress
+
+DEFAULT_MAX_STORY_TURNS = 30
+
+
+def get_max_story_turns() -> int:
+    """Hard upper bound on the number of turns (narrator + protagonist exchanges) in a story."""
+    return int(os.getenv("MAX_STORY_TURNS", str(DEFAULT_MAX_STORY_TURNS)))
+
+
+def get_wind_down_turn_limit() -> int:
+    """Number of turns the story spends winding down before it is wrapped up."""
+    return int(os.getenv("WIND_DOWN_TURN_LIMIT"))
 
 
 def generate_grammar_concept_lines(

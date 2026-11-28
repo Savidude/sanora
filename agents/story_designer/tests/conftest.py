@@ -8,3 +8,4 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 # Defaults for env-driven thresholds read by the nodes (mirrors .env.example).
 os.environ.setdefault("WIND_DOWN_GRAMMAR_CONCEPT_THRESHOLD", "3")
 os.environ.setdefault("WIND_DOWN_TURN_LIMIT", "5")
+os.environ.setdefault("MAX_STORY_TURNS", "30")
