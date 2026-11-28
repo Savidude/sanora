@@ -1,0 +1,1 @@
+- Make choices that would take the story in an interesting direction.

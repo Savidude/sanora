@@ -8,17 +8,44 @@ from common.logger import get_logger
 from langchain_aws import ChatBedrockConverse
 from ..characters import NARRATOR, PROTAGONIST, build_messages_for_character
 from ..state import StoryState
-from .util import extract_text
+from .util import extract_text, get_turns_remaining
 
 logger = get_logger(__name__)
 
+PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
 
-def _get_system_prompt_for_protagonist() -> str:
-    """Return the system prompt for the protagonist."""
-    protagonist_prompt_path = (
-        Path(__file__).parent.parent / "prompts" / "protagonist_prompt.md"
+
+def _get_system_prompt_for_protagonist(state: StoryState) -> str:
+    """Return the system prompt for the protagonist.
+
+    While building the story, the protagonist is asked to make interesting choices. During
+    wind-down, it is instead asked to help resolve the story.
+    """
+    template = (PROMPTS_DIR / "protagonist_prompt.md").read_text(encoding="utf-8")
+    mode_file = (
+        "protagonist_wind_down_mode.md"
+        if state.get("wind_down", False)
+        else "protagonist_story_mode.md"
     )
-    return protagonist_prompt_path.read_text(encoding="utf-8")
+    mode_instructions = (PROMPTS_DIR / mode_file).read_text(encoding="utf-8")
+    return template.replace("<MODE_INSTRUCTIONS>", mode_instructions.strip())
+
+
+def _build_turn_note_for_protagonist(state: StoryState) -> str | None:
+    """Build the wind-down pacing note for the protagonist, if the story is winding down."""
+    if not state.get("wind_down", False):
+        return None
+
+    turns_remaining = get_turns_remaining(state)
+    if turns_remaining <= 1:
+        return (
+            "This is your final action in the story. Make a choice that brings the "
+            "story to a close."
+        )
+    return (
+        f"The story ends in {turns_remaining} turns, including this one. Make a "
+        "choice that helps resolve the situation."
+    )
 
 
 def protagonist_turn(state: StoryState) -> dict:
@@ -34,7 +61,8 @@ def protagonist_turn(state: StoryState) -> dict:
         story_lines=state.get("story_lines", []),
         speaker_name=PROTAGONIST.name,
         other_name=NARRATOR.name,
-        system_prompt=_get_system_prompt_for_protagonist(),
+        system_prompt=_get_system_prompt_for_protagonist(state),
+        turn_note=_build_turn_note_for_protagonist(state),
     )
 
     raw_text = ""

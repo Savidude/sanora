@@ -5,14 +5,6 @@ from pydantic import BaseModel
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-WIND_DOWN_INSTRUCTION = """
-WIND-DOWN PHASE:
-The story is now approaching its end. Steer the next turn toward a satisfying
-conclusion — a moment of resolution, revelation, or meaningful choice. Do not
-introduce new mysteries, side characters, or unresolved threads. Bring the
-emotional arc to a close naturally over the next turn or two.
-"""
-
 
 class LlmModel(str, Enum):
     """Enum for supported LLM models that play the role of characters"""
@@ -35,7 +27,7 @@ def build_messages_for_character(
     speaker_name: str,
     other_name: str,
     system_prompt: str,
-    wind_down: bool = False,
+    turn_note: str | None = None,
 ) -> list:
     """Build a history of messages for a character's turn based on the current story lines.
     Previous messages sent by the character are portrayed as AI messages, while messages from
@@ -48,8 +40,10 @@ def build_messages_for_character(
     its next turn, while also keeping the system prompt separate and consistent. This is
     essentially "ticking" each LLM into thinking that it is talking to a human.
 
-    The system prompt is augmented with wind-down instructions if the story is approaching its
-    conclusion.
+    If a turn note is given (e.g. wind-down pacing), it is appended as the final HumanMessage,
+    wrapped as a "[Story direction: ...]" note. Bedrock Converse hoists every SystemMessage into a
+    single system block regardless of position, so a trailing SystemMessage would not stay next to
+    the latest turn. A HumanMessage does.
     """
 
     messages = [SystemMessage(content=system_prompt)]
@@ -66,8 +60,8 @@ def build_messages_for_character(
             content = line[len(f"{other_name}:") :].strip()
             messages.append(HumanMessage(content=content))
 
-    if wind_down:
-        messages.append(SystemMessage(content=WIND_DOWN_INSTRUCTION))
+    if turn_note:
+        messages.append(HumanMessage(content=f"[Story direction: {turn_note}]"))
     return messages
 
 

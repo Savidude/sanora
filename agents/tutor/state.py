@@ -54,6 +54,8 @@ class TutorState(TypedDict):
     response_review: Review
     translation: Translation
     scenario: str
+    # Narrator's closing text for the story, shown once the final story state is completed.
+    ending: str
     story_states: Annotated[dict[int, StoryStateValue], _assign_once]
     current_story_state: int = 1
     story_complete: bool = False

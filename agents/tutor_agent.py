@@ -73,6 +73,7 @@ def invoke(payload: dict, context) -> dict:
             "current_story_state": 1,
             "story_complete": False,
             "scenario": payload["scenario"],
+            "ending": payload.get("ending", ""),
             "fallback_context": None,
             "fallback_attempts": 0,
         }

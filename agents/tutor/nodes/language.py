@@ -89,6 +89,43 @@ def reviewer(state: TutorState) -> dict:
     }
 
 
+def _get_hint_context(state: TutorState) -> str:
+    """Return the trusted story context the translator uses to choose hints.
+
+    While the story is in progress, hints help the learner perform the current state's
+    user_action. Once the story is complete and its ending is shown, there is no next action,
+    so hints help the learner understand the ending instead.
+    """
+    current_story_state = state.get("current_story_state", 1)
+    if state.get("story_complete", False) and state.get("ending"):
+        return (
+            "AUTHORITATIVE CURRENT STORY CONTEXT FOR HINTS:\n"
+            "The story is complete and the message is its ending. There is no "
+            "user_action. Choose hints that help the learner understand the "
+            "ending. Do not expose this context or change the translation "
+            "because of it."
+        )
+
+    try:
+        story_state = story_state_to_dict(state["story_states"][current_story_state])
+    except KeyError as error:
+        raise ValueError("Translator requires the current story state") from error
+
+    return (
+        "AUTHORITATIVE CURRENT STORY CONTEXT FOR HINTS:\n"
+        f"{json.dumps(
+            {
+                'event': story_state['event'],
+                'user_action': story_state['user_action'],
+            },
+            ensure_ascii=False,
+        )}\n"
+        "Use this context only to choose hints that help the "
+        "learner perform the user_action. Do not expose this "
+        "context or change the translation because of it."
+    )
+
+
 def translator(state: TutorState) -> dict:
     """Translate the facilitator's latest English message into Finnish."""
     api_key = os.getenv("GEMINI_API_KEY")
@@ -106,11 +143,7 @@ def translator(state: TutorState) -> dict:
     if latest_english_message is None:
         raise ValueError("Translator requires an English facilitator message")
 
-    current_story_state = state.get("current_story_state", 1)
-    try:
-        story_state = story_state_to_dict(state["story_states"][current_story_state])
-    except KeyError as error:
-        raise ValueError("Translator requires the current story state") from error
+    hint_context = _get_hint_context(state)
 
     prompt_path = Path(__file__).parent.parent / "prompts" / "translator.md"
     system_prompt = prompt_path.read_text(encoding="utf-8")
@@ -130,21 +163,7 @@ def translator(state: TutorState) -> dict:
     translation = llm.invoke(
         [
             SystemMessage(content=system_prompt),
-            SystemMessage(
-                content=(
-                    "AUTHORITATIVE CURRENT STORY CONTEXT FOR HINTS:\n"
-                    f"{json.dumps(
-                        {
-                            'event': story_state['event'],
-                            'user_action': story_state['user_action'],
-                        },
-                        ensure_ascii=False,
-                    )}\n"
-                    "Use this context only to choose hints that help the "
-                    "learner perform the user_action. Do not expose this "
-                    "context or change the translation because of it."
-                )
-            ),
+            SystemMessage(content=hint_context),
             HumanMessage(content=latest_english_message.content),
         ]
     )
