@@ -266,6 +266,11 @@ class StorySelectionService:
             ),
             status=normalized_status,
             current_story_state=current_story_state,
+            session_id=(
+                str(session["session_id"])
+                if session is not None and session.get("session_id")
+                else None
+            ),
             grammar_concepts=grammar_concepts or [],
         )
 

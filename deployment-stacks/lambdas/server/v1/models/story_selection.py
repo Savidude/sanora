@@ -30,4 +30,6 @@ class StorySelection(BaseModel):
     story_object_path: str
     status: StoryProgressStatus
     current_story_state: int | None = None
+    # The caller's session for this story, so the app can load its history and resume it.
+    session_id: str | None = None
     grammar_concepts: list[StoryGrammarConcept] = Field(default_factory=list)

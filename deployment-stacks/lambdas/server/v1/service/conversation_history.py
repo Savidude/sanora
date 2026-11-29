@@ -1,0 +1,150 @@
+"""DynamoDB store for daily Tutor conversation histories."""
+
+from __future__ import annotations
+
+import json
+import os
+import uuid
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Any
+
+import boto3
+from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
+
+from exceptions import ConversationHistoryError
+
+USER_ROLE = "user"
+TUTOR_ROLE = "tutor"
+
+
+class ConversationHistory:
+    """Persist and rebuild the messages exchanged in a daily Tutor session.
+
+    Items are partitioned by owner and session so that a query can only ever
+    return messages belonging to the caller. The sort key starts with an ISO-8601
+    UTC timestamp, so a query returns messages in conversation order.
+    """
+
+    def __init__(self, table: Any | None = None):
+        if table is None:
+            table_name = os.getenv("CONVERSATION_HISTORY_TABLE_NAME")
+            if not table_name:
+                raise ConversationHistoryError(
+                    "CONVERSATION_HISTORY_TABLE_NAME is not configured"
+                )
+            table = boto3.resource(
+                "dynamodb", region_name="eu-central-1"
+            ).Table(table_name)
+
+        self.table = table
+
+    @staticmethod
+    def _partition_key(user_sub: str, session_id: str) -> str:
+        return f"USER#{user_sub}#SESSION#{session_id}"
+
+    def _item(
+        self,
+        *,
+        user_sub: str,
+        session_id: str,
+        role: str,
+        created_at: datetime,
+        content: dict[str, Any],
+    ) -> dict[str, Any]:
+        created_at_text = created_at.isoformat()
+        return {
+            "PK": self._partition_key(user_sub, session_id),
+            "SK": f"MSG#{created_at_text}#{uuid.uuid4().hex}",
+            "user_sub": user_sub,
+            "session_id": session_id,
+            "role": role,
+            "created_at": created_at_text,
+            **content,
+        }
+
+    def record_turn(
+        self,
+        *,
+        user_sub: str,
+        session_id: str,
+        tutor_response: dict[str, Any],
+        tutor_responded_at: datetime,
+        user_message: str | None = None,
+        user_sent_at: datetime | None = None,
+    ) -> None:
+        """Store one conversation turn.
+
+        The initialization turn has no user message, so only the Tutor
+        response is stored for it.
+        """
+        items = []
+        if user_message is not None:
+            items.append(
+                self._item(
+                    user_sub=user_sub,
+                    session_id=session_id,
+                    role=USER_ROLE,
+                    created_at=user_sent_at or tutor_responded_at,
+                    content={"message": user_message},
+                )
+            )
+        items.append(
+            self._item(
+                user_sub=user_sub,
+                session_id=session_id,
+                role=TUTOR_ROLE,
+                created_at=tutor_responded_at,
+                # boto3 rejects floats, so round-trip through JSON as Decimals.
+                content={
+                    "tutor_response": json.loads(
+                        json.dumps(tutor_response), parse_float=Decimal
+                    )
+                },
+            )
+        )
+
+        try:
+            with self.table.batch_writer() as batch:
+                for item in items:
+                    batch.put_item(Item=item)
+        except ClientError as error:
+            raise ConversationHistoryError(
+                "Failed to record Tutor conversation history"
+            ) from error
+
+    def get_history(
+        self,
+        *,
+        user_sub: str,
+        session_id: str,
+    ) -> list[dict[str, Any]]:
+        """Return the caller's messages for ``session_id`` in conversation order."""
+        query_kwargs: dict[str, Any] = {
+            "KeyConditionExpression": (
+                Key("PK").eq(self._partition_key(user_sub, session_id))
+                & Key("SK").begins_with("MSG#")
+            ),
+            "ScanIndexForward": True,
+        }
+        items: list[dict[str, Any]] = []
+        try:
+            while True:
+                response = self.table.query(**query_kwargs)
+                items.extend(response.get("Items", []))
+                last_key = response.get("LastEvaluatedKey")
+                if not last_key:
+                    break
+                query_kwargs["ExclusiveStartKey"] = last_key
+        except ClientError as error:
+            raise ConversationHistoryError(
+                "Failed to read Tutor conversation history"
+            ) from error
+
+        return items
+
+
+def utc_now() -> datetime:
+    """Return the current UTC time."""
+    return datetime.now(timezone.utc)

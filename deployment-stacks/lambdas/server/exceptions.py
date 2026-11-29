@@ -23,3 +23,7 @@ class SessionRegistryError(Exception):
 
 class SessionAlreadyExistsError(SessionRegistryError):
     """Raised when a session registry key already exists."""
+
+
+class ConversationHistoryError(Exception):
+    """Raised when the conversation history table cannot be accessed."""

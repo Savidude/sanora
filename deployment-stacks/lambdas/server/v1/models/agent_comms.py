@@ -1,6 +1,7 @@
 """Communication models for request-response based communication with agentic systems."""
 
-from datetime import date
+from datetime import date, datetime
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sanora_contracts import TutorResponse, TutorResponseReview
@@ -28,3 +29,32 @@ class DailyTutorResponse(TutorResponse):
 
     session_id: str
     response_review: TutorResponseReview | None = None
+
+
+class UserHistoryMessage(BaseModel):
+    """A message the learner sent to the Tutor."""
+
+    role: Literal["user"]
+    created_at: datetime
+    message: str
+
+
+class TutorHistoryMessage(BaseModel):
+    """A response the Tutor returned to the learner."""
+
+    role: Literal["tutor"]
+    created_at: datetime
+    tutor_response: TutorResponse
+
+
+HistoryMessage = Annotated[
+    UserHistoryMessage | TutorHistoryMessage,
+    Field(discriminator="role"),
+]
+
+
+class DailyHistoryResponse(BaseModel):
+    """The ordered conversation history of a daily Tutor session."""
+
+    session_id: str
+    messages: list[HistoryMessage]
