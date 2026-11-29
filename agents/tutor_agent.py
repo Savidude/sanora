@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 
 import boto3
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
@@ -72,6 +73,52 @@ def _conflict(conflict: str, detail: str) -> dict:
     return TutorTurnConflict(conflict=conflict, detail=detail).model_dump(mode="json")
 
 
+# AgentCore routes every request for a runtime session to the same microVM, so a
+# process-local lock is enough to stop two advance runs of one session overlapping.
+_session_locks: dict[str, threading.Lock] = {}
+_session_locks_guard = threading.Lock()
+
+
+def _session_lock(runtime_session_id: str) -> threading.Lock:
+    with _session_locks_guard:
+        return _session_locks.setdefault(runtime_session_id, threading.Lock())
+
+
+def _advance_stopped_partway(snapshot) -> bool:
+    """Return whether the last run was an advance that stopped before finishing.
+
+    A finished run leaves no steps to run. A stopped review run has only the
+    reviewer left, and is not resumed by `advance`. This does not rely on
+    `pending_advance`, because sessions saved by earlier versions cleared it
+    before the story message was produced.
+    """
+    return bool(snapshot.next) and "reviewer" not in snapshot.next
+
+
+def _advance(config: dict) -> dict:
+    """Continue the story after the learner's reviewed message.
+
+    `pending_advance` stays set from the review until the story message is
+    produced. If an earlier advance run stopped partway (for example a model call
+    failed), the saved graph still has steps left to run, and the run is resumed
+    from the failed step. Starting over would re-run the state evaluator, which has
+    already moved the story on.
+    """
+    snapshot = graph.get_state(config)
+    if _advance_stopped_partway(snapshot):
+        response = graph.invoke(None, config=config)
+    elif not snapshot.values.get("pending_advance", False):
+        return _conflict(
+            "nothing_to_advance",
+            "There is no reviewed message waiting to be advanced",
+        )
+    else:
+        # A run needs an input to start; the routing reads the existing
+        # `pending_advance` flag, so restating it starts the advance step.
+        response = graph.invoke({"pending_advance": True}, config=config)
+    return _tutor_response(response)
+
+
 @app.entrypoint
 def invoke(payload: dict, context) -> dict:
     """Initialize a Tutor conversation or run one step of a learner turn.
@@ -100,7 +147,10 @@ def invoke(payload: dict, context) -> dict:
         message = payload.get("message")
         if not isinstance(message, str) or not message.strip():
             raise ValueError("A non-empty continuation message is required")
-        if graph.get_state(config).values.get("pending_advance", False):
+        snapshot = graph.get_state(config)
+        if snapshot.values.get("pending_advance", False) or _advance_stopped_partway(
+            snapshot
+        ):
             return _conflict(
                 "advance_pending",
                 "The previous message must be advanced before sending a new one",
@@ -114,16 +164,16 @@ def invoke(payload: dict, context) -> dict:
         ).model_dump(mode="json")
 
     if payload_kind == "advance":
-        if not graph.get_state(config).values.get("pending_advance", False):
+        session_lock = _session_lock(runtime_session_id)
+        if not session_lock.acquire(blocking=False):
             return _conflict(
-                "nothing_to_advance",
-                "There is no reviewed message waiting to be advanced",
+                "advance_in_progress",
+                "The story is still advancing; try again shortly",
             )
-
-        # A run needs an input to start; the routing reads the existing
-        # `pending_advance` flag, so restating it starts the advance step.
-        response = graph.invoke({"pending_advance": True}, config=config)
-        return _tutor_response(response)
+        try:
+            return _advance(config)
+        finally:
+            session_lock.release()
 
     if payload_kind == "initialize":
         story_states = {

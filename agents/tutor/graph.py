@@ -3,14 +3,24 @@
 
 import os
 
-from langgraph_checkpoint_aws import DynamoDBSaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
+from langgraph_checkpoint_aws import DynamoDBSaver
 
-from .nodes.facilitator import fallback_facilitator, facilitator
+from .models import (
+    ErrorDetails,
+    Expression,
+    FallbackContext,
+    ResponseResult,
+    Review,
+    State,
+    Translation,
+)
+from .nodes.facilitator import facilitator, fallback_facilitator
 from .nodes.force_decision_gate import force_decision_gate
+from .nodes.language import reviewer, translator
 from .nodes.orchestration import direct_message, story_ending
 from .nodes.state_evaluator import state_evaluator
-from .nodes.language import reviewer, translator
 from .state import TutorState
 
 builder = StateGraph(TutorState)
@@ -38,6 +48,24 @@ builder.add_edge("translator", END)
 
 _CHECKPOINT_TTL_SECONDS = 30 * 24 * 60 * 60
 
+# Tutor types stored in checkpoints. LangGraph only rebuilds types that are
+# allowlisted (or on its built-in safe list, which covers LangChain messages);
+# a type missing here comes back from a checkpoint as raw data.
+CHECKPOINT_TYPES = (
+    ErrorDetails,
+    Expression,
+    FallbackContext,
+    ResponseResult,
+    Review,
+    State,
+    Translation,
+)
+
+
+def checkpoint_serde() -> JsonPlusSerializer:
+    """Return the checkpoint serializer, restricted to the tutor's own types."""
+    return JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
+
 
 def _checkpointer() -> DynamoDBSaver | None:
     """Choose persistence for the process that imports this graph.
@@ -53,12 +81,18 @@ def _checkpointer() -> DynamoDBSaver | None:
     if not checkpoint_table_name:
         raise RuntimeError("TUTOR_CHECKPOINT_TABLE_NAME is not configured")
 
-    return DynamoDBSaver(
+    saver = DynamoDBSaver(
         table_name=checkpoint_table_name,
         region_name=os.getenv("AWS_REGION", "eu-central-1"),
         ttl_seconds=_CHECKPOINT_TTL_SECONDS,
         enable_checkpoint_compression=True,
     )
+    # DynamoDBSaver takes no serializer argument, and wraps the default one in
+    # its own (de)compressing serializer when constructed, so replace both.
+    serde = checkpoint_serde()
+    saver.serde = serde
+    saver.serializer.serde = serde
+    return saver
 
 
 graph = builder.compile(checkpointer=_checkpointer())

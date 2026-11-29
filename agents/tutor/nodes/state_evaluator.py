@@ -74,9 +74,10 @@ def state_evaluator(state: TutorState) -> Command:
     update = {
         "current_story_state": next_story_state,
         "story_complete": next_story_state not in state["story_states"],
-        "pending_advance": False,
     }
 
+    # `pending_advance` stays set until the turn's story message is produced, so a
+    # run that fails after this step can be resumed rather than lost.
     if not user_decision_match:
         return Command(update=update, goto="force_decision_gate")
 
@@ -86,4 +87,6 @@ def state_evaluator(state: TutorState) -> Command:
         return Command(update=update, goto="facilitator")
     if state.get("ending"):
         return Command(update=update, goto="story_ending")
+    # The run ends here without a new story message.
+    update["pending_advance"] = False
     return Command[str](update=update, goto=END)

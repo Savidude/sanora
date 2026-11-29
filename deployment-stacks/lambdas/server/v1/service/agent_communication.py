@@ -273,7 +273,7 @@ class AgentCommunicationService:
                 conflict.conflict,
                 runtime_session_id,
             )
-            raise TurnConflictError(conflict.detail)
+            raise TurnConflictError(conflict.conflict, conflict.detail)
         return body
 
     def get_daily_history(

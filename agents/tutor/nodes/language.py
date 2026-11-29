@@ -30,7 +30,7 @@ def _structured_llm(schema: type[Review] | type[Translation]):
             model=MODEL,
             api_key=api_key,
             temperature=0,
-            max_tokens=2048,
+            max_tokens=8192,
         )
         .with_structured_output(
             schema,
@@ -148,4 +148,6 @@ def translator(state: TutorState) -> dict:
     return {
         "translation": translation,
         "messages": [AIMessage(content=translation.translation)],
+        # The story message for the turn exists now, so the turn is complete.
+        "pending_advance": False,
     }

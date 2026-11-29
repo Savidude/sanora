@@ -451,13 +451,25 @@ The advance response has the same Tutor fields as initialization plus the same
 `session_id`. It also repeats the turn's `response_review`.
 
 Both endpoints return `409 Conflict` when the request does not fit the current
-turn: `/continue` while a reviewed message is still waiting for `/advance`, or
-`/advance` when there is no reviewed message. To recover from a lost response:
+turn. The body's `detail.conflict` says which case it is:
 
-- If `/continue` fails or times out, call `/advance`. A `409` means the message
-  was never reviewed, so send it again with `/continue`.
-- If `/advance` fails or times out, call `/advance` again. A `409` means the
-  story already advanced, so read the Tutor message from `/history`.
+| `conflict` | Returned by | Meaning |
+|---|---|---|
+| `advance_pending` | `/continue` | A reviewed message is still waiting for `/advance`. |
+| `nothing_to_advance` | `/advance` | There is no reviewed message to advance. |
+| `advance_in_progress` | `/advance` | Another request is still advancing the story. |
+
+```json
+{"detail": {"conflict": "advance_in_progress", "message": "The story is still advancing; try again shortly"}}
+```
+
+A message stays waiting for `/advance` until its story message has been
+produced, so a failed `/advance` does not lose the turn. To recover:
+
+- If `/continue` fails or times out, call `/advance`. `nothing_to_advance`
+  means the message was never reviewed, so send it again with `/continue`.
+- If `/advance` fails, call `/advance` again. It resumes the turn from the step
+  that failed. On `advance_in_progress`, wait a few seconds and retry.
 
 ### Testing with Production API
 
