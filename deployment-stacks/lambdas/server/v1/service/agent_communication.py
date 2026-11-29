@@ -13,10 +13,13 @@ from boto3.dynamodb.conditions import Key
 
 from exceptions import (
     AgentInvocationError,
+    ConversationHistoryError,
+    SessionNotFoundError,
     SessionRegistryError,
     StoryNotFoundError,
 )
 from v1.service.agent_runtimes import Runtime
+from v1.service.conversation_history import ConversationHistory, utc_now
 from v1.service.session_registry import SessionRegistry
 
 logger = logging.getLogger(__name__)
@@ -44,6 +47,11 @@ class AgentCommunicationService:
         self.session_registry = SessionRegistry(
             table=self.dynamodb_resource.Table(
                 os.environ["TUTOR_SESSION_TABLE_NAME"]
+            )
+        )
+        self.conversation_history = ConversationHistory(
+            table=self.dynamodb_resource.Table(
+                os.environ["CONVERSATION_HISTORY_TABLE_NAME"]
             )
         )
 
@@ -136,6 +144,12 @@ class AgentCommunicationService:
             user_sub=user_sub,
             session_id=session_id,
         )
+        self._record_history(
+            user_sub=user_sub,
+            session_id=session_id,
+            tutor_response=tutor_response,
+            tutor_responded_at=utc_now(),
+        )
         return DailySessionResult(
             session_id=session_id,
             tutor_response=tutor_response,
@@ -153,15 +167,25 @@ class AgentCommunicationService:
             user_sub=user_sub,
             session_id=session_id,
         )
+        user_sent_at = utc_now()
         tutor_response = self._invoke_tutor_agent(
             payload={"kind": "continue", "message": message},
             runtime_session_id=session["runtime_session_id"],
         )
+        tutor_responded_at = utc_now()
         self.session_registry.touch_session(
             user_sub=user_sub,
             session_id=session_id,
             current_story_state=tutor_response["current_story_state"],
             story_complete=tutor_response["story_complete"],
+        )
+        self._record_history(
+            user_sub=user_sub,
+            session_id=session_id,
+            tutor_response=tutor_response,
+            tutor_responded_at=tutor_responded_at,
+            user_message=message,
+            user_sent_at=user_sent_at,
         )
         return DailySessionResult(
             session_id=session_id,
@@ -200,6 +224,36 @@ class AgentCommunicationService:
                 str(e),
             )
             raise AgentInvocationError("Failed to invoke Tutor runtime") from e
+
+    def get_daily_history(
+        self,
+        *,
+        user_sub: str,
+        session_id: str,
+    ) -> list[dict[str, Any]]:
+        """Return the ordered messages of a daily session owned by the caller."""
+        messages = self.conversation_history.get_history(
+            user_sub=user_sub,
+            session_id=session_id,
+        )
+        if not messages:
+            raise SessionNotFoundError("Tutor session history was not found")
+        return messages
+
+    def _record_history(self, **kwargs: Any) -> None:
+        """Store a conversation turn without failing the Tutor exchange.
+
+        The Tutor runtime has already advanced by the time this runs, so a
+        history write failure is logged rather than surfaced to the caller.
+        """
+        try:
+            self.conversation_history.record_turn(**kwargs)
+        except ConversationHistoryError:
+            logger.exception(
+                "Failed to record conversation history for session %s",
+                kwargs.get("session_id"),
+            )
+
 
 def agent_communication_service() -> AgentCommunicationService:
     """Dependency injector for AgentCommunicationService"""

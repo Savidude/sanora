@@ -35,12 +35,16 @@ class AgentMessagingStack(Stack):
         user_pool = self._create_cognito_resources(shared_values, ssm_paths)
         story_designer_table = self._create_story_designer_table(shared_values)
         tutor_session_table = self._create_tutor_session_table(shared_values)
+        conversation_history_table = self._create_conversation_history_table(
+            shared_values
+        )
         story_bucket = self._create_story_bucket(shared_values)
         messaging_function = self._create_messaging_function_resources(
             shared_values,
             ssm_paths,
             story_designer_table,
             tutor_session_table,
+            conversation_history_table,
             story_bucket,
         )
         self._create_story_designer_function_resources(
@@ -111,6 +115,7 @@ class AgentMessagingStack(Stack):
         ssm_paths: SSMParameterPaths,
         story_designer_table: dynamodb.Table,
         tutor_session_table: dynamodb.Table,
+        conversation_history_table: dynamodb.Table,
         story_bucket: s3.Bucket,
     ) -> _lambda.DockerImageFunction:
         """Create Lambda function for handling messaging."""
@@ -175,11 +180,15 @@ class AgentMessagingStack(Stack):
                 "TUTOR_AGENT_RUNTIME_ARN": tutor_agent_runtime_arn,
                 "STORY_DESIGNER_TABLE_NAME": story_designer_table.table_name,
                 "TUTOR_SESSION_TABLE_NAME": tutor_session_table.table_name,
+                "CONVERSATION_HISTORY_TABLE_NAME": (
+                    conversation_history_table.table_name
+                ),
                 "STORY_DESIGNER_BUCKET_NAME": story_bucket.bucket_name,
             },
         )
         story_designer_table.grant_read_data(messaging_function)
         tutor_session_table.grant_read_write_data(messaging_function)
+        conversation_history_table.grant_read_write_data(messaging_function)
         story_bucket.grant_read(messaging_function)
 
         return messaging_function
@@ -210,6 +219,31 @@ class AgentMessagingStack(Stack):
             ),
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             time_to_live_attribute="expires_at",
+            point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
+                point_in_time_recovery_enabled=True
+            ),
+            removal_policy=RemovalPolicy.RETAIN,
+        )
+
+    def _create_conversation_history_table(
+        self, shared_values: SharedValues
+    ) -> dynamodb.Table:
+        """Create the per-session Tutor conversation history table.
+
+        PK: ``USER#<cognito sub>#SESSION#<session id>``
+        SK: ``MSG#<ISO-8601 UTC timestamp>#<unique suffix>``
+        """
+        return dynamodb.Table(
+            self,
+            shared_values.dynamodb_conversation_history_table_name,
+            table_name=shared_values.dynamodb_conversation_history_table_name,
+            partition_key=dynamodb.Attribute(
+                name="PK", type=dynamodb.AttributeType.STRING
+            ),
+            sort_key=dynamodb.Attribute(
+                name="SK", type=dynamodb.AttributeType.STRING
+            ),
+            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
                 point_in_time_recovery_enabled=True
             ),
@@ -409,6 +443,14 @@ class AgentMessagingStack(Stack):
         continue_res = chat_res.add_resource("continue")
         continue_res.add_method(
             "POST",
+            apigw.LambdaIntegration(messaging_function, proxy=True),
+            authorization_type=apigw.AuthorizationType.COGNITO,
+            authorizer=authorizer,
+        )
+
+        history_res = chat_res.add_resource("history")
+        history_res.add_method(
+            "GET",
             apigw.LambdaIntegration(messaging_function, proxy=True),
             authorization_type=apigw.AuthorizationType.COGNITO,
             authorizer=authorizer,
