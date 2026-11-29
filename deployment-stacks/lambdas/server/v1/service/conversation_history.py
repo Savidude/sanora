@@ -114,6 +114,33 @@ class ConversationHistory:
                 "Failed to record Tutor conversation history"
             ) from error
 
+    def record_user_message(
+        self,
+        *,
+        user_sub: str,
+        session_id: str,
+        user_message: str,
+        user_sent_at: datetime,
+    ) -> None:
+        """Store a learner message on its own.
+
+        A learner turn has two steps, so the message is stored when it is
+        reviewed and the Tutor response is stored when the story advances.
+        """
+        item = self._item(
+            user_sub=user_sub,
+            session_id=session_id,
+            role=USER_ROLE,
+            created_at=user_sent_at,
+            content={"message": user_message},
+        )
+        try:
+            self.table.put_item(Item=item)
+        except ClientError as error:
+            raise ConversationHistoryError(
+                "Failed to record Tutor conversation history"
+            ) from error
+
     def get_history(
         self,
         *,

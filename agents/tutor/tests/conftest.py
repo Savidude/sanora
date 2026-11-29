@@ -1,12 +1,16 @@
 """Shared fixtures for tutor tests."""
 
+import os
+
 import pytest
 
-from tutor.nodes import facilitator, force_decision_gate, language, state_evaluator
+# Import the graph without a DynamoDB checkpointer, as `langgraph dev` does.
+os.environ.setdefault("LANGSMITH_LANGGRAPH_API_VARIANT", "local_dev")
+
+from tutor.nodes import facilitator, language, state_evaluator
 
 _CACHED_LLM_BUILDERS = (
     state_evaluator._llm,
-    force_decision_gate._llm,
     facilitator._facilitator_llm,
     facilitator._nudge_llm,
     facilitator._forced_llm,

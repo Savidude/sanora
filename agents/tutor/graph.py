@@ -26,10 +26,11 @@ builder.add_node("story_ending", story_ending)
 builder.add_conditional_edges(
     START,
     direct_message,
-    ["facilitator", "reviewer"],
+    ["facilitator", "reviewer", "state_evaluator"],
 )
 
-builder.add_edge("reviewer", "state_evaluator")
+# The review is returned on its own; the story continues in a separate run.
+builder.add_edge("reviewer", END)
 builder.add_edge("facilitator", "translator")
 builder.add_edge("fallback_facilitator", "translator")
 builder.add_edge("story_ending", "translator")

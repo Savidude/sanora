@@ -11,6 +11,7 @@ from langgraph.types import Command
 
 from ..models import LlmModel, StateEvaluatorOutput, TutorModel
 from ..state import TutorState, story_state_to_dict
+from .conversation import latest_turn
 
 MODEL = TutorModel(model=LlmModel.ANTHROPIC_CLAUDE_HAIKU_4_5, max_tokens=512)
 
@@ -44,10 +45,28 @@ def state_evaluator(state: TutorState) -> Command:
     llm = _llm()
 
     messages = [
-        SystemMessage(content=_get_system_prompt_for_state_evaluator(state["scenario"]))
+        SystemMessage(content=_get_system_prompt_for_state_evaluator(state["scenario"])),
+        SystemMessage(
+            content=(
+                "CURRENT STORY STATE:\n"
+                f"{json.dumps(
+                    {
+                        'event': story_state['event'],
+                        'user_action': story_state['user_action'],
+                    },
+                    ensure_ascii=False,
+                )}"
+            )
+        ),
     ]
-    messages.extend(state.get("messages", []))
-    messages.append(SystemMessage(content=json.dumps(story_state, ensure_ascii=False)))
+    # Only the latest exchange is needed to judge one decision: the narrator's
+    # question and the learner's reply to it.
+    try:
+        messages.extend(latest_turn(state.get("messages_english", [])))
+    except ValueError as error:
+        raise ValueError(
+            "State evaluator requires a latest English user message"
+        ) from error
 
     evaluation = llm.invoke(messages)
     user_decision_match = evaluation.user_decision_match
@@ -55,6 +74,7 @@ def state_evaluator(state: TutorState) -> Command:
     update = {
         "current_story_state": next_story_state,
         "story_complete": next_story_state not in state["story_states"],
+        "pending_advance": False,
     }
 
     if not user_decision_match:

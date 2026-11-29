@@ -1,7 +1,7 @@
 """Contracts for the Tutor agent response."""
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -61,6 +61,27 @@ class TutorResponseReview(BaseModel):
     translation_en: str | None = None
     feedback: str = Field(min_length=1)
     error_details: TutorErrorDetails | None = None
+
+
+class TutorReviewResponse(BaseModel):
+    """Review of a learner message, returned before the story continues.
+
+    A learner turn has two steps: `continue` reviews the message and returns this
+    response; `advance` then continues the story and returns a `TutorResponse`.
+    """
+
+    response_review: TutorResponseReview
+
+
+class TutorTurnConflict(BaseModel):
+    """Returned instead of a response when a request does not fit the turn step.
+
+    - `advance_pending`: a reviewed message must be advanced before a new one.
+    - `nothing_to_advance`: there is no reviewed message waiting to be advanced.
+    """
+
+    conflict: Literal["advance_pending", "nothing_to_advance"]
+    detail: str
 
 
 class TutorResponse(BaseModel):

@@ -4,7 +4,18 @@ from ..state import TutorState
 
 
 def direct_message(state: TutorState) -> str:
-    """Direct the message to the proper node."""
+    """Direct the message to the proper node.
+
+    A learner turn runs in two graph invocations so the review can be shown before
+    the story continues:
+
+    1. The learner's message is added and routed to the reviewer, which ends the
+       run and sets `pending_advance`.
+    2. A run started while `pending_advance` is set continues the story from the
+       state evaluator.
+    """
+    if state.get("pending_advance", False):
+        return "state_evaluator"
     if len(state.get("messages", [])) == 0:
         return "facilitator"
     return "reviewer"

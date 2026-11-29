@@ -11,10 +11,13 @@ from exceptions import (
     SessionNotFoundError,
     SessionRegistryError,
     StoryNotFoundError,
+    TurnConflictError,
 )
 from v1.models.agent_comms import (
+    AdvanceDailyRequest,
     ContinueDailyRequest,
     DailyHistoryResponse,
+    DailyReviewResponse,
     DailyTutorResponse,
     InitializeDailyRequest,
 )
@@ -58,8 +61,12 @@ async def continue_daily(
     request: ContinueDailyRequest,
     user_sub: str = Depends(get_cognito_sub),
     service: AgentCommunicationService = Depends(agent_communication_service),
-) -> DailyTutorResponse:
-    """Continue an active daily Tutor session owned by the caller."""
+) -> DailyReviewResponse:
+    """Review the learner's message in a daily Tutor session owned by the caller.
+
+    Returns only the review. Call `/advance` next to continue the story.
+    Returns 409 if the previous message has not been advanced yet.
+    """
     try:
         result = service.continue_daily(
             user_sub=user_sub,
@@ -70,6 +77,40 @@ async def continue_daily(
         raise HTTPException(status_code=404, detail=str(error)) from error
     except SessionRegistryError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
+    except TurnConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except AgentInvocationError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+    return DailyReviewResponse.model_validate(
+        {
+            **result.review_response,
+            "session_id": result.session_id,
+        }
+    )
+
+
+@chat_router.post("/advance")
+async def advance_daily(
+    request: AdvanceDailyRequest,
+    user_sub: str = Depends(get_cognito_sub),
+    service: AgentCommunicationService = Depends(agent_communication_service),
+) -> DailyTutorResponse:
+    """Continue the story after the learner's reviewed message.
+
+    Returns 409 if there is no reviewed message waiting to be advanced.
+    """
+    try:
+        result = service.advance_daily(
+            user_sub=user_sub,
+            session_id=request.session_id,
+        )
+    except SessionNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except SessionRegistryError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except TurnConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except AgentInvocationError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
 

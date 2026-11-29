@@ -17,7 +17,9 @@ from exceptions import (
     SessionNotFoundError,
     SessionRegistryError,
     StoryNotFoundError,
+    TurnConflictError,
 )
+from sanora_contracts import TutorTurnConflict
 from v1.service.agent_runtimes import Runtime
 from v1.service.conversation_history import ConversationHistory, utc_now
 from v1.service.session_registry import SessionRegistry
@@ -32,6 +34,14 @@ class DailySessionResult:
 
     session_id: str
     tutor_response: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class DailyReviewResult:
+    """Public session identifier and the Tutor's review of a learner message."""
+
+    session_id: str
+    review_response: dict[str, Any]
 
 
 class AgentCommunicationService:
@@ -161,15 +171,48 @@ class AgentCommunicationService:
         user_sub: str,
         session_id: str,
         message: str,
-    ) -> DailySessionResult:
-        """Continue an active daily Tutor session owned by an authenticated user."""
+    ) -> DailyReviewResult:
+        """Review the learner's message in an active daily Tutor session.
+
+        This is the first step of a learner turn. The story continues when the
+        client calls `advance_daily`.
+        """
         session = self.session_registry.get_active_session(
             user_sub=user_sub,
             session_id=session_id,
         )
         user_sent_at = utc_now()
-        tutor_response = self._invoke_tutor_agent(
+        review_response = self._invoke_tutor_agent(
             payload={"kind": "continue", "message": message},
+            runtime_session_id=session["runtime_session_id"],
+        )
+        self._record_user_message(
+            user_sub=user_sub,
+            session_id=session_id,
+            user_message=message,
+            user_sent_at=user_sent_at,
+        )
+        return DailyReviewResult(
+            session_id=session_id,
+            review_response=review_response,
+        )
+
+    def advance_daily(
+        self,
+        *,
+        user_sub: str,
+        session_id: str,
+    ) -> DailySessionResult:
+        """Continue the story after the learner's reviewed message.
+
+        This is the second step of a learner turn, after `continue_daily`.
+        """
+        session = self.session_registry.get_active_session(
+            user_sub=user_sub,
+            session_id=session_id,
+        )
+        tutor_response = self._invoke_tutor_agent(
+            payload={"kind": "advance"},
             runtime_session_id=session["runtime_session_id"],
         )
         tutor_responded_at = utc_now()
@@ -184,8 +227,6 @@ class AgentCommunicationService:
             session_id=session_id,
             tutor_response=tutor_response,
             tutor_responded_at=tutor_responded_at,
-            user_message=message,
-            user_sent_at=user_sent_at,
         )
         return DailySessionResult(
             session_id=session_id,
@@ -216,7 +257,7 @@ class AgentCommunicationService:
                 "Received Tutor runtime response for session ID %s",
                 runtime_session_id,
             )
-            return json.loads(response["response"].read())
+            body = json.loads(response["response"].read())
         except Exception as e:
             logger.error(
                 "Error invoking Tutor runtime for session ID %s: %s",
@@ -224,6 +265,16 @@ class AgentCommunicationService:
                 str(e),
             )
             raise AgentInvocationError("Failed to invoke Tutor runtime") from e
+
+        if isinstance(body, dict) and "conflict" in body:
+            conflict = TutorTurnConflict.model_validate(body)
+            logger.info(
+                "Tutor turn conflict %s for session ID %s",
+                conflict.conflict,
+                runtime_session_id,
+            )
+            raise TurnConflictError(conflict.detail)
+        return body
 
     def get_daily_history(
         self,
@@ -239,6 +290,20 @@ class AgentCommunicationService:
         if not messages:
             raise SessionNotFoundError("Tutor session history was not found")
         return messages
+
+    def _record_user_message(self, **kwargs: Any) -> None:
+        """Store the learner's message without failing the Tutor exchange.
+
+        The Tutor runtime has already reviewed the message by the time this
+        runs, so a history write failure is logged rather than surfaced.
+        """
+        try:
+            self.conversation_history.record_user_message(**kwargs)
+        except ConversationHistoryError:
+            logger.exception(
+                "Failed to record learner message for session %s",
+                kwargs.get("session_id"),
+            )
 
     def _record_history(self, **kwargs: Any) -> None:
         """Store a conversation turn without failing the Tutor exchange.

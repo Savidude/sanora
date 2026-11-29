@@ -27,3 +27,7 @@ class SessionAlreadyExistsError(SessionRegistryError):
 
 class ConversationHistoryError(Exception):
     """Raised when the conversation history table cannot be accessed."""
+
+
+class TurnConflictError(Exception):
+    """Raised when a turn step does not fit the session's current turn."""
