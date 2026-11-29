@@ -1,6 +1,7 @@
 """State evaluator function for the tutor agent."""
 
 import json
+from functools import cache
 from pathlib import Path
 
 from langchain_aws import ChatBedrockConverse
@@ -22,12 +23,10 @@ def _get_system_prompt_for_state_evaluator(scenario: str) -> str:
     )
 
 
-def state_evaluator(state: TutorState) -> Command:
-    """Evaluate whether the user's latest response matches the current decision."""
-    current_story_state = state.get("current_story_state", 1)
-    story_state = story_state_to_dict(state["story_states"][current_story_state])
-
-    llm = (
+@cache
+def _llm():
+    """Build the evaluator model once and reuse it across turns."""
+    return (
         ChatBedrockConverse(model_id=MODEL.model, max_tokens=MODEL.max_tokens)
         .with_structured_output(
             StateEvaluatorOutput,
@@ -35,6 +34,14 @@ def state_evaluator(state: TutorState) -> Command:
         )
         .with_retry(stop_after_attempt=3)
     )
+
+
+def state_evaluator(state: TutorState) -> Command:
+    """Evaluate whether the user's latest response matches the current decision."""
+    current_story_state = state.get("current_story_state", 1)
+    story_state = story_state_to_dict(state["story_states"][current_story_state])
+
+    llm = _llm()
 
     messages = [
         SystemMessage(content=_get_system_prompt_for_state_evaluator(state["scenario"]))

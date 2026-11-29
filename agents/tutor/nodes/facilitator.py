@@ -1,6 +1,7 @@
 """Facilitator function for the tutor agent."""
 
 import json
+from functools import cache
 from pathlib import Path
 
 from langchain_aws import ChatBedrockConverse
@@ -21,6 +22,37 @@ FACILITATOR_MODEL = TutorModel(
 FALLBACK_FACILITATOR_MODEL = TutorModel(
     model=LlmModel.ANTHROPIC_CLAUDE_HAIKU_4_5, max_tokens=512
 )
+
+
+# Each model is built on first use and reused across turns, so the underlying
+# boto3 client and its credential resolution are not repeated on every call.
+@cache
+def _facilitator_llm():
+    return ChatBedrockConverse(
+        model_id=FACILITATOR_MODEL.model, max_tokens=FACILITATOR_MODEL.max_tokens
+    )
+
+
+@cache
+def _nudge_llm():
+    return ChatBedrockConverse(
+        model_id=FALLBACK_FACILITATOR_MODEL.model,
+        max_tokens=FALLBACK_FACILITATOR_MODEL.max_tokens,
+    ).with_structured_output(
+        FallbackNudgeOutput,
+        method="json_schema",
+    )
+
+
+@cache
+def _forced_llm():
+    return ChatBedrockConverse(
+        model_id=FALLBACK_FACILITATOR_MODEL.model,
+        max_tokens=FALLBACK_FACILITATOR_MODEL.max_tokens,
+    ).with_structured_output(
+        FallbackForcedOutput,
+        method="json_schema",
+    )
 
 
 def _get_system_prompt_for_facilitator(scenario: str) -> str:
@@ -89,9 +121,7 @@ def _get_story_history(
 
 def facilitator(state: TutorState) -> dict:
     """Facilitate the tutor's turn"""
-    llm = ChatBedrockConverse(
-        model_id=FACILITATOR_MODEL.model, max_tokens=FACILITATOR_MODEL.max_tokens
-    )
+    llm = _facilitator_llm()
 
     current_story_state = state["current_story_state"]
     story_state = story_state_to_dict(state["story_states"][current_story_state])
@@ -141,13 +171,7 @@ def facilitator(state: TutorState) -> dict:
 
 def _nudge_fallback_facilitator(state: TutorState, story_state: dict[str, str]) -> dict:
     """Generate a non-advancing nudge for the user's response."""
-    llm = ChatBedrockConverse(
-        model_id=FALLBACK_FACILITATOR_MODEL.model,
-        max_tokens=FALLBACK_FACILITATOR_MODEL.max_tokens,
-    ).with_structured_output(
-        FallbackNudgeOutput,
-        method="json_schema",
-    )
+    llm = _nudge_llm()
     latest_user_message = _get_latest_user_message(state)
     messages = [
         SystemMessage(content=_get_system_prompt_for_nudge(state["scenario"])),
@@ -197,13 +221,7 @@ def _forced_fallback_facilitator(
     fallback_context: FallbackContext,
 ) -> dict:
     """Generate a creative continuation after the trusted action was forced."""
-    llm = ChatBedrockConverse(
-        model_id=FALLBACK_FACILITATOR_MODEL.model,
-        max_tokens=FALLBACK_FACILITATOR_MODEL.max_tokens,
-    ).with_structured_output(
-        FallbackForcedOutput,
-        method="json_schema",
-    )
+    llm = _forced_llm()
     latest_user_message = _get_latest_user_message(state)
     latest_user_choice = (
         latest_user_message.content if latest_user_message is not None else ""
