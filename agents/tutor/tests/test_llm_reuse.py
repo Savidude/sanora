@@ -17,7 +17,7 @@ STORY_STATES = {
 def _state() -> dict:
     return {
         "messages": [AIMessage(content="..."), HumanMessage(content="...")],
-        "messages_english": [],
+        "messages_english": [AIMessage(content="..."), HumanMessage(content="...")],
         "scenario": "A quiet train station at night.",
         "story_states": STORY_STATES,
         "current_story_state": 1,

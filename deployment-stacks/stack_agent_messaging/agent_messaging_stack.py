@@ -18,6 +18,8 @@ from aws_cdk import (
 from constructs import Construct
 from shared_resource_config import SharedValues, SSMParameterPaths
 
+MESSAGING_TIMEOUT = Duration.seconds(59)
+
 
 class AgentMessagingStack(Stack):
     """CDK stack for agent messaging resources."""
@@ -174,7 +176,7 @@ class AgentMessagingStack(Stack):
             ),
             role=role,
             memory_size=256,
-            timeout=Duration.minutes(1),
+            timeout=MESSAGING_TIMEOUT,
             architecture=_lambda.Architecture.X86_64,
             environment={
                 "TUTOR_AGENT_RUNTIME_ARN": tutor_agent_runtime_arn,
@@ -214,9 +216,7 @@ class AgentMessagingStack(Stack):
             partition_key=dynamodb.Attribute(
                 name="PK", type=dynamodb.AttributeType.STRING
             ),
-            sort_key=dynamodb.Attribute(
-                name="SK", type=dynamodb.AttributeType.STRING
-            ),
+            sort_key=dynamodb.Attribute(name="SK", type=dynamodb.AttributeType.STRING),
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             time_to_live_attribute="expires_at",
             point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
@@ -240,9 +240,7 @@ class AgentMessagingStack(Stack):
             partition_key=dynamodb.Attribute(
                 name="PK", type=dynamodb.AttributeType.STRING
             ),
-            sort_key=dynamodb.Attribute(
-                name="SK", type=dynamodb.AttributeType.STRING
-            ),
+            sort_key=dynamodb.Attribute(name="SK", type=dynamodb.AttributeType.STRING),
             billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
             point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
                 point_in_time_recovery_enabled=True
@@ -402,6 +400,11 @@ class AgentMessagingStack(Stack):
             shared_values.apigw_messaging_name,
             rest_api_name=shared_values.apigw_messaging_name,
             description="API Gateway fronting the Messaging Lambda.",
+            # Integration timeouts above 29 seconds are only available to
+            # Regional (and private) REST APIs, not edge-optimized ones.
+            endpoint_configuration=apigw.EndpointConfiguration(
+                types=[apigw.EndpointType.REGIONAL]
+            ),
             default_cors_preflight_options=apigw.CorsOptions(
                 allow_origins=apigw.Cors.ALL_ORIGINS,
                 allow_methods=["GET", "POST", "OPTIONS"],
@@ -427,6 +430,15 @@ class AgentMessagingStack(Stack):
             cognito_user_pools=[user_pool],
         )
 
+        # Tutor turns run several LLM calls, so allow up to a minute, matching
+        # the messaging Lambda's timeout. Above 29 seconds requires the account's
+        # "Maximum integration timeout in milliseconds" quota to be raised.
+        messaging_integration = apigw.LambdaIntegration(
+            messaging_function,
+            proxy=True,
+            timeout=MESSAGING_TIMEOUT,
+        )
+
         api_res = messaging_api.root.add_resource("api")
         v1_res = api_res.add_resource("v1")
 
@@ -435,7 +447,7 @@ class AgentMessagingStack(Stack):
         initialize_res = chat_res.add_resource("initialize")
         initialize_res.add_method(
             "POST",
-            apigw.LambdaIntegration(messaging_function, proxy=True),
+            messaging_integration,
             authorization_type=apigw.AuthorizationType.COGNITO,
             authorizer=authorizer,
         )
@@ -443,7 +455,15 @@ class AgentMessagingStack(Stack):
         continue_res = chat_res.add_resource("continue")
         continue_res.add_method(
             "POST",
-            apigw.LambdaIntegration(messaging_function, proxy=True),
+            messaging_integration,
+            authorization_type=apigw.AuthorizationType.COGNITO,
+            authorizer=authorizer,
+        )
+
+        advance_res = chat_res.add_resource("advance")
+        advance_res.add_method(
+            "POST",
+            messaging_integration,
             authorization_type=apigw.AuthorizationType.COGNITO,
             authorizer=authorizer,
         )
@@ -451,7 +471,7 @@ class AgentMessagingStack(Stack):
         history_res = chat_res.add_resource("history")
         history_res.add_method(
             "GET",
-            apigw.LambdaIntegration(messaging_function, proxy=True),
+            messaging_integration,
             authorization_type=apigw.AuthorizationType.COGNITO,
             authorizer=authorizer,
         )
@@ -461,7 +481,7 @@ class AgentMessagingStack(Stack):
         month_res = calendar_res.add_resource("{month}")
         month_res.add_method(
             "GET",
-            apigw.LambdaIntegration(messaging_function, proxy=True),
+            messaging_integration,
             authorization_type=apigw.AuthorizationType.COGNITO,
             authorizer=authorizer,
         )

@@ -61,3 +61,6 @@ class TutorState(TypedDict):
     story_complete: bool = False
     fallback_context: FallbackContext | None
     fallback_attempts: int
+    # True between the two steps of a learner turn: the reviewer has reviewed the
+    # latest message, and the story has not yet advanced in response to it.
+    pending_advance: bool

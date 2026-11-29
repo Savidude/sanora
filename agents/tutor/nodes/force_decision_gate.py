@@ -1,37 +1,31 @@
-"""Decide whether the tutor should force the current story decision."""
+"""Decide whether the tutor should force the current story decision.
 
-import json
-from functools import cache
-from pathlib import Path
+The decision is a deterministic rule rather than an LLM call: the learner gets
+a fixed number of nudges toward the expected action, and the next mismatch
+completes that action on their behalf so the story never stays stuck.
+"""
 
-from langchain_aws import ChatBedrockConverse
-from langchain_core.messages import SystemMessage
+import os
+
 from langgraph.types import Command
 
-from ..models import FallbackContext, ForceDecisionOutput, LlmModel, TutorModel
+from ..models import FallbackContext
 from ..state import TutorState, story_state_to_dict
 
-MODEL = TutorModel(model=LlmModel.ANTHROPIC_CLAUDE_HAIKU_4_5, max_tokens=256)
+DEFAULT_NUDGES_BEFORE_FORCE = 2
 
 
-def _get_system_prompt(scenario: str) -> str:
-    """Return the system prompt for the force-decision gate."""
-    prompt_path = Path(__file__).parent.parent / "prompts" / "force_decision_gate.md"
-    return prompt_path.read_text(encoding="utf-8").replace(
-        "<STARTING_SCENARIO>", scenario
-    )
+def _nudges_before_force() -> int:
+    """Return how many nudges the learner gets before the action is forced."""
+    value = os.getenv("TUTOR_NUDGES_BEFORE_FORCE")
+    if value is None:
+        return DEFAULT_NUDGES_BEFORE_FORCE
 
-
-@cache
-def _llm():
-    """Build the force-decision model once and reuse it across turns."""
-    return ChatBedrockConverse(
-        model_id=MODEL.model,
-        max_tokens=MODEL.max_tokens,
-    ).with_structured_output(
-        ForceDecisionOutput,
-        method="json_schema",
-    )
+    nudges = int(value)
+    if nudges < 1:
+        # The first mismatch must always receive a helpful nudge.
+        raise ValueError("TUTOR_NUDGES_BEFORE_FORCE must be at least 1")
+    return nudges
 
 
 def force_decision_gate(state: TutorState) -> Command:
@@ -40,29 +34,25 @@ def force_decision_gate(state: TutorState) -> Command:
     story_state = story_state_to_dict(state["story_states"][current_story_state])
     fallback_attempts = state.get("fallback_attempts", 0)
     next_story_state = current_story_state + 1
+    is_final_state = next_story_state not in state["story_states"]
 
-    # Always give the user one clear nudge before considering a forced decision.
-    should_force = False
-    if fallback_attempts > 0 and next_story_state in state["story_states"]:
-        llm = _llm()
+    should_force = fallback_attempts >= _nudges_before_force()
 
-        messages = [SystemMessage(content=_get_system_prompt(state["scenario"]))]
-        messages.extend(state.get("messages", []))
-        messages.append(
-            SystemMessage(
-                content=json.dumps(
-                    {
-                        "event": story_state["event"],
-                        "user_action": story_state["user_action"],
-                        "fallback_attempts": fallback_attempts,
-                    },
-                    ensure_ascii=False,
-                )
+    if should_force and is_final_state:
+        if state.get("ending"):
+            # Complete the story instead of nudging forever on its last decision.
+            return Command(
+                update={
+                    "current_story_state": next_story_state,
+                    "story_complete": True,
+                    "fallback_context": None,
+                    "fallback_attempts": 0,
+                },
+                goto="story_ending",
             )
-        )
-
-        decision = llm.invoke(messages)
-        should_force = decision.should_force
+        # Stories designed before endings existed have nothing to show after the
+        # final state, so keep nudging as before.
+        should_force = False
 
     if should_force:
         update = {

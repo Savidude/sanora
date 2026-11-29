@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
-from sanora_contracts import TutorResponse, TutorResponseReview
+from sanora_contracts import TutorResponse, TutorResponseReview, TutorReviewResponse
 
 
 class InitializeDailyRequest(BaseModel):
@@ -22,6 +22,20 @@ class ContinueDailyRequest(BaseModel):
 
     session_id: str = Field(min_length=1)
     message: str = Field(min_length=1)
+
+
+class AdvanceDailyRequest(BaseModel):
+    """Required data for advancing the story after a reviewed message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str = Field(min_length=1)
+
+
+class DailyReviewResponse(TutorReviewResponse):
+    """Review of the learner's message, returned before the story continues."""
+
+    session_id: str
 
 
 class DailyTutorResponse(TutorResponse):

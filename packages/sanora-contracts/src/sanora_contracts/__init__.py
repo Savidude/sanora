@@ -12,6 +12,8 @@ from .tutor import (
     TutorResponse,
     TutorResponseResult,
     TutorResponseReview,
+    TutorReviewResponse,
+    TutorTurnConflict,
 )
 
 __all__ = [
@@ -24,4 +26,6 @@ __all__ = [
     "TutorResponse",
     "TutorResponseResult",
     "TutorResponseReview",
+    "TutorReviewResponse",
+    "TutorTurnConflict",
 ]

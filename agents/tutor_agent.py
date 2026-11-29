@@ -6,7 +6,7 @@ import os
 import boto3
 from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from langchain_core.messages import HumanMessage
-from sanora_contracts import TutorResponse
+from sanora_contracts import TutorResponse, TutorReviewResponse, TutorTurnConflict
 from tutor.graph import graph
 
 app = BedrockAgentCoreApp()
@@ -50,44 +50,8 @@ def _load_gemini_api_key() -> None:
 _load_gemini_api_key()
 
 
-@app.entrypoint
-def invoke(payload: dict, context) -> dict:
-    """Initialize or continue a Tutor conversation."""
-    runtime_session_id = context.session_id
-    if not runtime_session_id:
-        raise ValueError("AgentCore did not provide a runtime session ID")
-
-    config = {
-        "configurable": {
-            "thread_id": runtime_session_id,
-        }
-    }
-    payload_kind = payload.get("kind")
-
-    if payload_kind == "initialize":
-        story_states = {
-            int(turn): state for turn, state in payload["story_states"].items()
-        }
-        graph_input = {
-            "story_states": story_states,
-            "current_story_state": 1,
-            "story_complete": False,
-            "scenario": payload["scenario"],
-            "ending": payload.get("ending", ""),
-            "fallback_context": None,
-            "fallback_attempts": 0,
-        }
-    elif payload_kind == "continue":
-        message = payload.get("message")
-        if not isinstance(message, str) or not message.strip():
-            raise ValueError("A non-empty continuation message is required")
-        graph_input = {
-            "messages": [HumanMessage(content=message)],
-        }
-    else:
-        raise ValueError(f"Unsupported Tutor payload kind: {payload_kind}")
-
-    response = graph.invoke(graph_input, config=config)
+def _tutor_response(response: dict) -> dict:
+    """Return the story message produced by an `initialize` or `advance` run."""
     response_review = response.get("response_review")
     return TutorResponse(
         message=response["translation"].translation,
@@ -102,6 +66,82 @@ def invoke(payload: dict, context) -> dict:
             else None
         ),
     ).model_dump(mode="json")
+
+
+def _conflict(conflict: str, detail: str) -> dict:
+    return TutorTurnConflict(conflict=conflict, detail=detail).model_dump(mode="json")
+
+
+@app.entrypoint
+def invoke(payload: dict, context) -> dict:
+    """Initialize a Tutor conversation or run one step of a learner turn.
+
+    A learner turn has two steps so the review can be shown before the story
+    continues:
+
+    - `continue` reviews the learner's message and returns `TutorReviewResponse`.
+    - `advance` continues the story in response to that message and returns
+      `TutorResponse`.
+
+    A step that does not fit the conversation returns `TutorTurnConflict`.
+    """
+    runtime_session_id = context.session_id
+    if not runtime_session_id:
+        raise ValueError("AgentCore did not provide a runtime session ID")
+
+    config = {
+        "configurable": {
+            "thread_id": runtime_session_id,
+        }
+    }
+    payload_kind = payload.get("kind")
+
+    if payload_kind == "continue":
+        message = payload.get("message")
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError("A non-empty continuation message is required")
+        if graph.get_state(config).values.get("pending_advance", False):
+            return _conflict(
+                "advance_pending",
+                "The previous message must be advanced before sending a new one",
+            )
+
+        response = graph.invoke(
+            {"messages": [HumanMessage(content=message)]}, config=config
+        )
+        return TutorReviewResponse(
+            response_review=response["response_review"].model_dump(mode="json"),
+        ).model_dump(mode="json")
+
+    if payload_kind == "advance":
+        if not graph.get_state(config).values.get("pending_advance", False):
+            return _conflict(
+                "nothing_to_advance",
+                "There is no reviewed message waiting to be advanced",
+            )
+
+        # A run needs an input to start; the routing reads the existing
+        # `pending_advance` flag, so restating it starts the advance step.
+        response = graph.invoke({"pending_advance": True}, config=config)
+        return _tutor_response(response)
+
+    if payload_kind == "initialize":
+        story_states = {
+            int(turn): state for turn, state in payload["story_states"].items()
+        }
+        graph_input = {
+            "story_states": story_states,
+            "current_story_state": 1,
+            "story_complete": False,
+            "scenario": payload["scenario"],
+            "ending": payload.get("ending", ""),
+            "fallback_context": None,
+            "fallback_attempts": 0,
+            "pending_advance": False,
+        }
+        return _tutor_response(graph.invoke(graph_input, config=config))
+
+    raise ValueError(f"Unsupported Tutor payload kind: {payload_kind}")
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 
 from ..models import Review, Translation
 from ..state import TutorState, story_state_to_dict
+from .conversation import latest_turn
 
 MODEL = "gemini-3.8-flash"
 
@@ -46,33 +47,11 @@ def _get_system_prompt() -> str:
 
 
 def _get_latest_turn_messages(state: TutorState) -> list[BaseMessage]:
-    """Return the latest assistant message and the user's response to it."""
-    conversation = state.get("messages", [])
-    latest_user_index = next(
-        (
-            index
-            for index in range(len(conversation) - 1, -1, -1)
-            if isinstance(conversation[index], HumanMessage)
-        ),
-        None,
-    )
-    if latest_user_index is None:
-        raise ValueError("Reviewer requires a latest human message")
-
-    latest_assistant_message = next(
-        (
-            message
-            for message in reversed(conversation[:latest_user_index])
-            if isinstance(message, AIMessage)
-        ),
-        None,
-    )
-
-    messages: list[BaseMessage] = []
-    if latest_assistant_message is not None:
-        messages.append(latest_assistant_message)
-    messages.append(conversation[latest_user_index])
-    return messages
+    """Return the latest Finnish assistant message and the user's response to it."""
+    try:
+        return latest_turn(state.get("messages", []))
+    except ValueError as error:
+        raise ValueError("Reviewer requires a latest human message") from error
 
 
 def reviewer(state: TutorState) -> dict:
@@ -98,6 +77,7 @@ def reviewer(state: TutorState) -> dict:
     return {
         "response_review": review,
         "messages_english": [HumanMessage(content=english_message)],
+        "pending_advance": True,
     }
 
 

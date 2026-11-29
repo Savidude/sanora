@@ -410,15 +410,23 @@ POST /api/v1/daily/chat/initialize
 ```
 
 The response contains the initial Tutor response and a public `session_id`.
-Keep that ID and send it with each continuation request.
+Keep that ID and send it with each later request.
 
-#### Continue a Daily Tutor Session
+#### Learner Turns: Continue, Then Advance
 
-```http
-POST /api/v1/daily/chat/continue
-```
+Each learner turn takes two requests, so the client can show feedback on the
+learner's Finnish while the story continues:
 
-**Request body:**
+1. `POST /api/v1/daily/chat/continue` reviews the learner's message and
+   returns only the review.
+2. `POST /api/v1/daily/chat/advance` continues the story in response to that
+   message and returns the next Tutor message.
+
+The client should call `/advance` as soon as `/continue` returns. The API
+verifies that the session belongs to the authenticated Cognito user before
+invoking AgentCore.
+
+**Continue request body:**
 
 ```json
 {
@@ -427,13 +435,29 @@ POST /api/v1/daily/chat/continue
 }
 ```
 
-The response has the same Tutor fields as initialization plus the same
-`session_id`. The API verifies that the session belongs to the authenticated
-Cognito user before invoking AgentCore.
-
-Continuation responses also include `response_review`, containing the
+The continue response contains the `session_id` and `response_review`: the
 learner's result, English translation when correct, feedback, and correction
 details when needed.
+
+**Advance request body:**
+
+```json
+{
+  "session_id": "public-session-id"
+}
+```
+
+The advance response has the same Tutor fields as initialization plus the same
+`session_id`. It also repeats the turn's `response_review`.
+
+Both endpoints return `409 Conflict` when the request does not fit the current
+turn: `/continue` while a reviewed message is still waiting for `/advance`, or
+`/advance` when there is no reviewed message. To recover from a lost response:
+
+- If `/continue` fails or times out, call `/advance`. A `409` means the message
+  was never reviewed, so send it again with `/continue`.
+- If `/advance` fails or times out, call `/advance` again. A `409` means the
+  story already advanced, so read the Tutor message from `/history`.
 
 ### Testing with Production API
 
@@ -464,6 +488,13 @@ curl -X POST ${API_URL}api/v1/daily/chat/continue \
   -d '{
     "session_id": "public-session-id",
     "message": "Minä olen opiskelija"
+  }'
+
+curl -X POST ${API_URL}api/v1/daily/chat/advance \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer your-cognito-jwt-token" \
+  -d '{
+    "session_id": "public-session-id"
   }'
 ```
 

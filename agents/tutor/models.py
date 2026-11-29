@@ -31,12 +31,6 @@ class StateEvaluatorOutput(BaseModel):
     user_decision_match: bool
 
 
-class ForceDecisionOutput(BaseModel):
-    """Output of the force-decision gate."""
-
-    should_force: bool
-
-
 class FallbackNudgeOutput(BaseModel):
     """Structured story text for a non-advancing fallback nudge."""
 
