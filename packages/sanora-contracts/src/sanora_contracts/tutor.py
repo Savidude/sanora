@@ -78,9 +78,10 @@ class TutorTurnConflict(BaseModel):
 
     - `advance_pending`: a reviewed message must be advanced before a new one.
     - `nothing_to_advance`: there is no reviewed message waiting to be advanced.
+    - `advance_in_progress`: another request is already advancing the story.
     """
 
-    conflict: Literal["advance_pending", "nothing_to_advance"]
+    conflict: Literal["advance_pending", "nothing_to_advance", "advance_in_progress"]
     detail: str
 
 

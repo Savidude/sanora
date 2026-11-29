@@ -31,3 +31,8 @@ class ConversationHistoryError(Exception):
 
 class TurnConflictError(Exception):
     """Raised when a turn step does not fit the session's current turn."""
+
+    def __init__(self, conflict: str, detail: str):
+        super().__init__(detail)
+        self.conflict = conflict
+        self.detail = detail

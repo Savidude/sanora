@@ -99,6 +99,8 @@ class AgentsStack(Stack):
                 "**/.venv",
                 "**/__pycache__",
                 "**/.pytest_cache",
+                # Local `langgraph dev` state, rewritten while the server runs.
+                "**/.langgraph_api",
                 "**/.cdk.staging",
                 "**/cdk.out",
             ],

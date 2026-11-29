@@ -12,7 +12,7 @@ def direct_message(state: TutorState) -> str:
     1. The learner's message is added and routed to the reviewer, which ends the
        run and sets `pending_advance`.
     2. A run started while `pending_advance` is set continues the story from the
-       state evaluator.
+       state evaluator. The flag is cleared once the story message is produced.
     """
     if state.get("pending_advance", False):
         return "state_evaluator"

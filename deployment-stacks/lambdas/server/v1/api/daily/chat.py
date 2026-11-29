@@ -29,6 +29,14 @@ from v1.service.agent_communication import (
 chat_router = APIRouter(prefix="/daily/chat", tags=["daily"])
 
 
+def _turn_conflict(error: TurnConflictError) -> HTTPException:
+    """Return a 409 whose `conflict` code tells the client how to recover."""
+    return HTTPException(
+        status_code=409,
+        detail={"conflict": error.conflict, "message": error.detail},
+    )
+
+
 @chat_router.post("/initialize")
 async def initialize_daily(
     request: InitializeDailyRequest,
@@ -78,7 +86,7 @@ async def continue_daily(
     except SessionRegistryError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except TurnConflictError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
+        raise _turn_conflict(error) from error
     except AgentInvocationError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
 
@@ -110,7 +118,7 @@ async def advance_daily(
     except SessionRegistryError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except TurnConflictError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
+        raise _turn_conflict(error) from error
     except AgentInvocationError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
 
