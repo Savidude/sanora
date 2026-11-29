@@ -1,6 +1,7 @@
 """Decide whether the tutor should force the current story decision."""
 
 import json
+from functools import cache
 from pathlib import Path
 
 from langchain_aws import ChatBedrockConverse
@@ -21,6 +22,18 @@ def _get_system_prompt(scenario: str) -> str:
     )
 
 
+@cache
+def _llm():
+    """Build the force-decision model once and reuse it across turns."""
+    return ChatBedrockConverse(
+        model_id=MODEL.model,
+        max_tokens=MODEL.max_tokens,
+    ).with_structured_output(
+        ForceDecisionOutput,
+        method="json_schema",
+    )
+
+
 def force_decision_gate(state: TutorState) -> Command:
     """Choose between nudging the user and forcing the current decision."""
     current_story_state = state.get("current_story_state", 1)
@@ -31,13 +44,7 @@ def force_decision_gate(state: TutorState) -> Command:
     # Always give the user one clear nudge before considering a forced decision.
     should_force = False
     if fallback_attempts > 0 and next_story_state in state["story_states"]:
-        llm = ChatBedrockConverse(
-            model_id=MODEL.model,
-            max_tokens=MODEL.max_tokens,
-        ).with_structured_output(
-            ForceDecisionOutput,
-            method="json_schema",
-        )
+        llm = _llm()
 
         messages = [SystemMessage(content=_get_system_prompt(state["scenario"]))]
         messages.extend(state.get("messages", []))

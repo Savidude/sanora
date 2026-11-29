@@ -1,5 +1,6 @@
 import json
 import os
+from functools import cache
 from pathlib import Path
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -9,6 +10,33 @@ from ..models import Review, Translation
 from ..state import TutorState, story_state_to_dict
 
 MODEL = "gemini-3.8-flash"
+
+
+@cache
+def _structured_llm(schema: type[Review] | type[Translation]):
+    """Build a Gemini model for `schema` once and reuse it across turns.
+
+    Built lazily rather than at import time because the AgentCore entrypoint
+    loads GEMINI_API_KEY from Secrets Manager after importing the graph. A
+    missing key raises here, and exceptions are not cached.
+    """
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY environment variable is not set")
+
+    return (
+        ChatGoogleGenerativeAI(
+            model=MODEL,
+            api_key=api_key,
+            temperature=0,
+            max_tokens=2048,
+        )
+        .with_structured_output(
+            schema,
+            method="json_schema",
+        )
+        .with_retry(stop_after_attempt=3)
+    )
 
 
 def _get_system_prompt() -> str:
@@ -49,23 +77,7 @@ def _get_latest_turn_messages(state: TutorState) -> list[BaseMessage]:
 
 def reviewer(state: TutorState) -> dict:
     """Review the latest learner response with Gemini."""
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY environment variable is not set")
-
-    llm = (
-        ChatGoogleGenerativeAI(
-            model=MODEL,
-            api_key=api_key,
-            temperature=0,
-            max_tokens=2048,
-        )
-        .with_structured_output(
-            Review,
-            method="json_schema",
-        )
-        .with_retry(stop_after_attempt=3)
-    )
+    llm = _structured_llm(Review)
 
     messages = [
         SystemMessage(content=_get_system_prompt()),
@@ -128,10 +140,6 @@ def _get_hint_context(state: TutorState) -> str:
 
 def translator(state: TutorState) -> dict:
     """Translate the facilitator's latest English message into Finnish."""
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY environment variable is not set")
-
     latest_english_message = next(
         (
             message
@@ -147,19 +155,7 @@ def translator(state: TutorState) -> dict:
 
     prompt_path = Path(__file__).parent.parent / "prompts" / "translator.md"
     system_prompt = prompt_path.read_text(encoding="utf-8")
-    llm = (
-        ChatGoogleGenerativeAI(
-            model=MODEL,
-            api_key=api_key,
-            temperature=0,
-            max_tokens=2048,
-        )
-        .with_structured_output(
-            Translation,
-            method="json_schema",
-        )
-        .with_retry(stop_after_attempt=3)
-    )
+    llm = _structured_llm(Translation)
     translation = llm.invoke(
         [
             SystemMessage(content=system_prompt),
