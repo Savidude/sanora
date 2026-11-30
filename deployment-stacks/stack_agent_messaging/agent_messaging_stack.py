@@ -11,6 +11,8 @@ from aws_cdk import (
     aws_lambda as _lambda,
     aws_iam as iam,
     aws_apigateway as apigw,
+    aws_cloudwatch as cloudwatch,
+    aws_scheduler as scheduler,
     aws_ssm as ssm,
     aws_s3 as s3,
     RemovalPolicy,
@@ -49,9 +51,10 @@ class AgentMessagingStack(Stack):
             conversation_history_table,
             story_bucket,
         )
-        self._create_story_designer_function_resources(
+        story_designer_function = self._create_story_designer_function_resources(
             shared_values, ssm_paths, story_designer_table, story_bucket
         )
+        self._create_story_designer_schedule(story_designer_function)
         self._create_messaging_api_resources(
             user_pool, messaging_function, shared_values, ssm_paths
         )
@@ -332,6 +335,15 @@ class AgentMessagingStack(Stack):
                 resources=[f"{story_designer_runtime_arn}*"],
             )
         )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["bedrock:InvokeModel"],
+                resources=[
+                    "arn:aws:bedrock:*::foundation-model/*",
+                    f"arn:aws:bedrock:*:{self.account}:inference-profile/*",
+                ],
+            )
+        )
 
         repository_root = Path(__file__).parents[2]
         story_designer_function = _lambda.DockerImageFunction(
@@ -368,6 +380,52 @@ class AgentMessagingStack(Stack):
         story_designer_table.grant_write_data(story_designer_function)
         story_bucket.grant_put(story_designer_function)
         return story_designer_function
+
+    def _create_story_designer_schedule(
+        self, story_designer_function: _lambda.IFunction
+    ) -> None:
+        """Invoke the StoryDesigner function daily at midnight Helsinki time."""
+
+        scheduler_role = iam.Role(
+            self,
+            "StoryDesignerScheduleRole",
+            assumed_by=iam.ServicePrincipal("scheduler.amazonaws.com"),
+        )
+        story_designer_function.grant_invoke(scheduler_role)
+
+        scheduler.CfnSchedule(
+            self,
+            "StoryDesignerDailySchedule",
+            description="Generate a new story every day at midnight Helsinki time",
+            schedule_expression="cron(0 0 * * ? *)",
+            schedule_expression_timezone="Europe/Helsinki",
+            flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(
+                mode="OFF"
+            ),
+            target=scheduler.CfnSchedule.TargetProperty(
+                arn=story_designer_function.function_arn,
+                role_arn=scheduler_role.role_arn,
+                input="{}",
+                # A failed run could already have stored a story; don't retry
+                # and risk duplicates. The alarm below surfaces failures.
+                retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(
+                    maximum_retry_attempts=0
+                ),
+            ),
+        )
+
+        cloudwatch.Alarm(
+            self,
+            "StoryDesignerErrorsAlarm",
+            metric=story_designer_function.metric_errors(
+                period=Duration.hours(1)
+            ),
+            threshold=1,
+            evaluation_periods=1,
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+            alarm_description="The daily StoryDesigner Lambda run failed",
+        )
 
     def _create_messaging_api_resources(
         self,
