@@ -263,11 +263,18 @@ class AgentsStack(Stack):
             },
             description="Sanora Finnish tutor AgentCore runtime",
         )
-        ssm.StringParameter(
+        tutor_runtime_arn_parameter = ssm.StringParameter(
             self,
             "TutorRuntimeArnParameter",
             parameter_name=ssm_paths.tutor_agent_runtime_arn,
             string_value=runtime.attr_agent_runtime_arn,
+        )
+        # The deployed stack already owns this parameter name under the logical ID
+        # of the old "AgentRuntimeArn" construct. Keep that ID so CloudFormation
+        # updates the parameter in place instead of creating a duplicate first
+        # (which fails with "already exists in stack").
+        tutor_runtime_arn_parameter.node.default_child.override_logical_id(
+            "AgentRuntimeArn3DFF5711"
         )
         runtime.node.add_dependency(ecr_pull_policy)
         return runtime
