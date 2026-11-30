@@ -9,7 +9,10 @@ from aws_cdk import (
 )
 from aws_cdk.aws_amplify_alpha import (
     App as AmplifyApp,
+    CustomRule,
     GitHubSourceCodeProvider,
+    Platform,
+    RedirectStatus,
 )
 
 from constructs import Construct
@@ -78,11 +81,42 @@ class FrontendStack(Stack):
             self,
             shared_values.amplify_sanora_frontend_app_name,
             role=amplify_role,
+            platform=Platform.WEB,  # static hosting, not WEB_COMPUTE
+            # No build_spec: Amplify reads amplify.yml from the repo.
+            # Must match appRoot in amplify.yml.
+            environment_variables={
+                "AMPLIFY_MONOREPO_APP_ROOT": "web",
+                # AL2023 build image provides Node 20+ (needed by Vite 7 / React 19).
+                "_CUSTOM_IMAGE": "amplify:al2023",
+                # Vite inlines these at build time. Public values, not secrets.
+                # Changing them requires a new Amplify build.
+                "VITE_COGNITO_USER_POOL_ID": ssm.StringParameter.value_for_string_parameter(
+                    self, ssm_paths.cognito_user_pool_id
+                ),
+                "VITE_COGNITO_USER_POOL_CLIENT_ID": ssm.StringParameter.value_for_string_parameter(
+                    self, ssm_paths.cognito_user_pool_client_id
+                ),
+                "VITE_API_BASE_URL": ssm.StringParameter.value_for_string_parameter(
+                    self, ssm_paths.apigw_messaging_service_url
+                ),
+            },
+            # SPA rewrite (status 200) so deep links return index.html.
+            custom_rules=[
+                CustomRule(
+                    source=r"</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>",
+                    target="/index.html",
+                    status=RedirectStatus.REWRITE,
+                )
+            ],
             source_code_provider=GitHubSourceCodeProvider(
                 owner=shared_values.amplify_github_repo_owner,
                 repository=shared_values.amplify_github_repo_name,
                 oauth_token=SecretValue.unsafe_plain_text(github_token),
             ),
         )
-        prod = app.add_branch("main")
-        prod.add_environment("STAGE", "prod")
+        deploy_branch = app.add_branch(
+            "main",
+            auto_build=True,
+            stage="PRODUCTION",
+        )
+        deploy_branch.add_environment("STAGE", "prod")
