@@ -42,7 +42,7 @@ class AgentMessagingStack(Stack):
         conversation_history_table = self._create_conversation_history_table(
             shared_values
         )
-        story_bucket = self._create_story_bucket(shared_values)
+        story_bucket = self._create_story_bucket(shared_values, ssm_paths)
         messaging_function = self._create_messaging_function_resources(
             shared_values,
             ssm_paths,
@@ -198,13 +198,19 @@ class AgentMessagingStack(Stack):
 
         return messaging_function
 
-    def _create_story_bucket(self, shared_values: SharedValues) -> s3.Bucket:
+    def _create_story_bucket(
+        self, shared_values: SharedValues, ssm_paths: SSMParameterPaths
+    ) -> s3.Bucket:
         """Create the bucket used to store generated story states."""
+        # Resolved by CloudFormation at deploy time ("dev" / "stg" / "prd").
+        deploy_env = ssm.StringParameter.value_for_string_parameter(self, ssm_paths.env)
 
         return s3.Bucket(
             self,
             shared_values.s3_stories_bucket_name,
-            bucket_name=shared_values.s3_stories_bucket_name,
+            # S3 names are global across all AWS accounts; the account ID keeps the
+            # name from colliding with a bucket someone else owns.
+            bucket_name=(f"{shared_values.s3_stories_bucket_name}-{deploy_env}"),
             removal_policy=RemovalPolicy.DESTROY,
         )
 
@@ -417,9 +423,7 @@ class AgentMessagingStack(Stack):
         cloudwatch.Alarm(
             self,
             "StoryDesignerErrorsAlarm",
-            metric=story_designer_function.metric_errors(
-                period=Duration.hours(1)
-            ),
+            metric=story_designer_function.metric_errors(period=Duration.hours(1)),
             threshold=1,
             evaluation_periods=1,
             comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
