@@ -1,19 +1,40 @@
 name: 'Setup CDK Environment'
-description: 'Setup Python, AWS credentials, and install CDK dependencies'
+description: 'Setup Python, Node/CDK CLI, AWS credentials, and install CDK dependencies. Expects the repo to be checked out already.'
+
+inputs:
+  aws-access-key-id:
+    description: 'AWS access key ID used for deployment'
+    required: true
+  aws-secret-access-key:
+    description: 'AWS secret access key used for deployment'
+    required: true
+  aws-region:
+    description: 'AWS region to deploy to'
+    required: true
+  aws-account-id:
+    description: 'AWS account ID to deploy to'
+    required: true
 
 runs:
   using: "composite"
   steps:
-    - uses: actions/checkout@v4
     - uses: actions/setup-python@v5
       with:
         python-version: '3.12'
+        cache: 'pip'
+        cache-dependency-path: deployment-stacks/requirements.txt
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Install AWS CDK CLI
+      shell: bash
+      run: npm install -g aws-cdk@latest
     - name: Configure AWS credentials
       uses: aws-actions/configure-aws-credentials@v4
       with:
-        aws-access-key-id: ${{ env.AWS_ACCESS_KEY_ID }}
-        aws-secret-access-key: ${{ env.AWS_SECRET_ACCESS_KEY }}
-        aws-region: ${{ env.AWS_REGION }}
+        aws-access-key-id: ${{ inputs.aws-access-key-id }}
+        aws-secret-access-key: ${{ inputs.aws-secret-access-key }}
+        aws-region: ${{ inputs.aws-region }}
     - name: Install dependencies
       shell: bash
       run: |
@@ -22,5 +43,5 @@ runs:
     - name: Export CDK environment variables
       shell: bash
       run: |
-        echo "ACCOUNT_ID=${{ env.AWS_ACCOUNT_ID }}" >> $GITHUB_ENV
-        echo "CDK_DEFAULT_REGION=${{ env.AWS_REGION }}" >> $GITHUB_ENV
+        echo "ACCOUNT_ID=${{ inputs.aws-account-id }}" >> $GITHUB_ENV
+        echo "CDK_DEFAULT_REGION=${{ inputs.aws-region }}" >> $GITHUB_ENV
