@@ -87,7 +87,7 @@ def agent(monkeypatch, translation_failures, review_failures, evaluator):
         Review: _mock_llm(review),
         Translation: _mock_llm(translate),
     }
-    monkeypatch.setattr(language, "_structured_llm", lambda schema, level: gemini[schema])
+    monkeypatch.setattr(language, "_structured_llm", lambda schema, level, model=None: gemini[schema])
     monkeypatch.setattr(
         facilitator,
         "_facilitator_llm",
@@ -325,7 +325,7 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
         Review: _mock_llm(minor_review),
         Translation: _mock_llm(Translation(translation="Avaatko kirjeen?", hints=HINTS)),
     }
-    monkeypatch.setattr(language, "_structured_llm", lambda schema, level: gemini[schema])
+    monkeypatch.setattr(language, "_structured_llm", lambda schema, level, model=None: gemini[schema])
     nudge_failures = [1]
 
     def write_nudge(_):

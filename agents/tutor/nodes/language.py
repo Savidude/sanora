@@ -12,6 +12,9 @@ from ..state import TutorState, story_state_to_dict
 from .conversation import latest_turn
 
 MODEL = "gemini-3.8-flash"
+# The translator is mostly mechanical, so it runs on the smaller, faster model.
+# Verify this model id is available to your API key before deploying.
+TRANSLATOR_MODEL = "gemini-3.8-flash-lite"
 
 
 ThinkingLevel = Literal["minimal", "low", "medium", "high"]
@@ -19,7 +22,9 @@ ThinkingLevel = Literal["minimal", "low", "medium", "high"]
 
 @cache
 def _structured_llm(
-    schema: type[Review] | type[Translation], thinking_level: ThinkingLevel
+    schema: type[Review] | type[Translation],
+    thinking_level: ThinkingLevel,
+    model: str = MODEL,
 ):
     """Build a Gemini model for `schema` once and reuse it across turns.
 
@@ -36,7 +41,7 @@ def _structured_llm(
 
     return (
         ChatGoogleGenerativeAI(
-            model=MODEL,
+            model=model,
             api_key=api_key,
             temperature=0,
             max_tokens=8192,
@@ -145,7 +150,7 @@ def translator(state: TutorState) -> dict:
 
     prompt_path = Path(__file__).parent.parent / "prompts" / "translator.md"
     system_prompt = prompt_path.read_text(encoding="utf-8")
-    llm = _structured_llm(Translation, "low")
+    llm = _structured_llm(Translation, "low", TRANSLATOR_MODEL)
     translation = llm.invoke(
         [
             SystemMessage(content=system_prompt),
