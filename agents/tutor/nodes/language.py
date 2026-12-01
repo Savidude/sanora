@@ -2,6 +2,7 @@ import json
 import os
 from functools import cache
 from pathlib import Path
+from typing import Literal
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -13,9 +14,17 @@ from .conversation import latest_turn
 MODEL = "gemini-3.8-flash"
 
 
+ThinkingLevel = Literal["minimal", "low", "medium", "high"]
+
+
 @cache
-def _structured_llm(schema: type[Review] | type[Translation]):
+def _structured_llm(
+    schema: type[Review] | type[Translation], thinking_level: ThinkingLevel
+):
     """Build a Gemini model for `schema` once and reuse it across turns.
+
+    `thinking_level` trades latency for reasoning depth: the reviewer judges
+    Finnish grammar and gets more; the translator is mostly mechanical.
 
     Built lazily rather than at import time because the AgentCore entrypoint
     loads GEMINI_API_KEY from Secrets Manager after importing the graph. A
@@ -31,6 +40,7 @@ def _structured_llm(schema: type[Review] | type[Translation]):
             api_key=api_key,
             temperature=0,
             max_tokens=8192,
+            thinking_level=thinking_level,
         )
         .with_structured_output(
             schema,
@@ -56,7 +66,7 @@ def _get_latest_turn_messages(state: TutorState) -> list[BaseMessage]:
 
 def reviewer(state: TutorState) -> dict:
     """Review the latest learner response with Gemini."""
-    llm = _structured_llm(Review)
+    llm = _structured_llm(Review, "medium")
 
     messages = [
         SystemMessage(content=_get_system_prompt()),
@@ -135,7 +145,7 @@ def translator(state: TutorState) -> dict:
 
     prompt_path = Path(__file__).parent.parent / "prompts" / "translator.md"
     system_prompt = prompt_path.read_text(encoding="utf-8")
-    llm = _structured_llm(Translation)
+    llm = _structured_llm(Translation, "low")
     translation = llm.invoke(
         [
             SystemMessage(content=system_prompt),

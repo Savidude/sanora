@@ -45,20 +45,22 @@ def test_state_evaluator_builds_bedrock_client_once_across_turns():
 def test_gemini_client_is_built_once_per_schema(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     with patch.object(language, "ChatGoogleGenerativeAI") as client_class:
-        reviewer_llm = language._structured_llm(Review)
-        assert language._structured_llm(Review) is reviewer_llm
-        language._structured_llm(Translation)
+        reviewer_llm = language._structured_llm(Review, "medium")
+        assert language._structured_llm(Review, "medium") is reviewer_llm
+        language._structured_llm(Translation, "low")
 
     assert client_class.call_count == 2
+    levels = [call.kwargs["thinking_level"] for call in client_class.call_args_list]
+    assert levels == ["medium", "low"]
 
 
 def test_missing_gemini_key_is_not_cached(monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
-        language._structured_llm(Review)
+        language._structured_llm(Review, "medium")
 
     # Once the key is loaded (as the AgentCore entrypoint does after import),
     # the next call succeeds instead of replaying the cached failure.
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     with patch.object(language, "ChatGoogleGenerativeAI"):
-        assert language._structured_llm(Review) is not None
+        assert language._structured_llm(Review, "medium") is not None
