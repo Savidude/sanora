@@ -173,7 +173,7 @@ def translator(state: TutorState) -> dict:
 
     prompt_path = Path(__file__).parent.parent / "prompts" / "translator.md"
     system_prompt = prompt_path.read_text(encoding="utf-8")
-    llm = _structured_llm(Translation, "low", TRANSLATOR_MODEL)
+    llm = _structured_llm(Translation, "high", TRANSLATOR_MODEL)
     translation = llm.invoke(
         [
             SystemMessage(content=system_prompt),
