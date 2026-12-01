@@ -56,7 +56,24 @@ def test_judges_only_the_latest_english_exchange():
         message for message in _sent_messages(_state()) if not isinstance(message, SystemMessage)
     ]
 
-    assert [message.content for message in conversation] == [ENGLISH_QUESTION, ENGLISH_REPLY]
+    assert [message.content for message in conversation[1:]] == [
+        ENGLISH_QUESTION,
+        ENGLISH_REPLY,
+    ]
+
+
+def test_conversation_starts_with_a_user_message():
+    """Bedrock Converse rejects a conversation that starts with the narrator."""
+    conversation = [
+        message for message in _sent_messages(_state()) if not isinstance(message, SystemMessage)
+    ]
+
+    assert isinstance(conversation[0], HumanMessage)
+    assert [type(message) for message in conversation] == [
+        HumanMessage,
+        AIMessage,
+        HumanMessage,
+    ]
 
 
 def test_sends_only_event_and_user_action_of_current_state():

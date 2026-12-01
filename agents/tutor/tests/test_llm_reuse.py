@@ -64,3 +64,23 @@ def test_missing_gemini_key_is_not_cached(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
     with patch.object(language, "ChatGoogleGenerativeAI"):
         assert language._structured_llm(Review, "medium") is not None
+
+
+def test_reviewer_input_has_glosses_stripped():
+    state = {
+        "messages": [
+            AIMessage(
+                content="Laatikon[[of the box]] sisällä[[inside]], sinä[[you]] "
+                "löydät[[find]] kirjekuoren[[envelope]] (envelope). "
+                "Luetko[[Do you read]] kirjeen[[letter]]?"
+            ),
+            HumanMessage(content="Luen kirjeen."),
+        ]
+    }
+
+    ai_message, human_message = language._get_latest_turn_messages(state)
+
+    assert ai_message.content == (
+        "Laatikon sisällä, sinä löydät kirjekuoren. Luetko kirjeen?"
+    )
+    assert human_message.content == "Luen kirjeen."

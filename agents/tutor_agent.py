@@ -1,6 +1,7 @@
 """Tutor agent entrypoint."""
 
 import json
+import logging
 import os
 import threading
 
@@ -13,6 +14,33 @@ from tutor.graph import graph
 app = BedrockAgentCoreApp()
 
 
+def _read_secret_value(secret_arn: str, env_name: str, label: str) -> str:
+    """Read a plaintext or JSON secret from Secrets Manager.
+
+    A JSON secret may hold the value under `env_name` or `api_key`.
+    """
+    client = boto3.client("secretsmanager")
+    response = client.get_secret_value(SecretId=secret_arn)
+    secret_string = response.get("SecretString")
+    if not secret_string:
+        raise RuntimeError(f"The {label} secret has no SecretString value")
+
+    try:
+        secret_value = json.loads(secret_string)
+    except json.JSONDecodeError:
+        api_key = secret_string
+    else:
+        if not isinstance(secret_value, dict):
+            raise RuntimeError(
+                f"The {label} secret must contain plaintext or a JSON object"
+            )
+        api_key = secret_value.get(env_name) or secret_value.get("api_key")
+
+    if not api_key:
+        raise RuntimeError(f"The {label} secret must contain {env_name} or api_key")
+    return api_key
+
+
 def _load_gemini_api_key() -> None:
     """Load the Gemini API key from Secrets Manager for the AgentCore runtime.
 
@@ -23,32 +51,36 @@ def _load_gemini_api_key() -> None:
     secret_arn = os.getenv("GEMINI_API_KEY_SECRET_ARN")
     if not secret_arn or os.getenv("GEMINI_API_KEY"):
         return
+    os.environ["GEMINI_API_KEY"] = _read_secret_value(
+        secret_arn, "GEMINI_API_KEY", "Gemini API key"
+    )
 
-    client = boto3.client("secretsmanager")
-    response = client.get_secret_value(SecretId=secret_arn)
-    secret_string = response.get("SecretString")
-    if not secret_string:
-        raise RuntimeError("The Gemini API key secret has no SecretString value")
 
+def _load_langsmith_api_key() -> None:
+    """Load the LangSmith API key so node and model traces can be exported.
+
+    Tracing is optional: without a secret ARN (or with an existing
+    LANGSMITH_API_KEY, as in local development) nothing is fetched. A failure to
+    fetch the key turns tracing off rather than stopping the tutor.
+    LangGraph and LangChain trace every node and model call on their own once
+    LANGSMITH_TRACING is true; no tracing code is needed in the nodes.
+    """
+    secret_arn = os.getenv("LANGSMITH_API_KEY_SECRET_ARN")
+    if not secret_arn or os.getenv("LANGSMITH_API_KEY"):
+        return
     try:
-        secret_value = json.loads(secret_string)
-    except json.JSONDecodeError:
-        api_key = secret_string
-    else:
-        if not isinstance(secret_value, dict):
-            raise RuntimeError(
-                "The Gemini API key secret must contain plaintext or a JSON object"
-            )
-        api_key = secret_value.get("GEMINI_API_KEY") or secret_value.get("api_key")
-
-    if not api_key:
-        raise RuntimeError(
-            "The Gemini API key secret must contain GEMINI_API_KEY or api_key"
+        os.environ["LANGSMITH_API_KEY"] = _read_secret_value(
+            secret_arn, "LANGSMITH_API_KEY", "LangSmith API key"
         )
-    os.environ["GEMINI_API_KEY"] = api_key
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Could not load the LangSmith API key; tracing is disabled"
+        )
+        os.environ["LANGSMITH_TRACING"] = "false"
 
 
 _load_gemini_api_key()
+_load_langsmith_api_key()
 
 
 def _tutor_response(response: dict) -> dict:

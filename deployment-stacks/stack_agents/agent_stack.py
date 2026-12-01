@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from aws_cdk import (
+    CfnMapping,
     Stack,
     aws_bedrockagentcore as agentcore,
     aws_dynamodb as dynamodb,
@@ -42,9 +43,20 @@ class AgentsStack(Stack):
             removal_policy=RemovalPolicy.DESTROY,
         )
 
+        # Holds the LangSmith API key used to trace the tutor; set its value
+        # after deploy (see README).
+        langsmith_api_key_secret = secretsmanager.Secret(
+            self,
+            shared_values.secret_manager_langsmith_api_key_name,
+            secret_name=shared_values.secret_manager_langsmith_api_key_name,
+            description="LangSmith API key for tracing the tutor agent",
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+
         agent_execution_role, ecr_pull_policy = self._create_agent_execution_resources(
             shared_values=shared_values,
             gemini_secret=gemini_agent_key_secret,
+            langsmith_secret=langsmith_api_key_secret,
             story_designer_image=story_designer_image,
             tutor_agent_image=tutor_agent_image,
         )
@@ -62,6 +74,7 @@ class AgentsStack(Stack):
             image=tutor_agent_image,
             execution_role=agent_execution_role,
             gemini_secret=gemini_agent_key_secret,
+            langsmith_secret=langsmith_api_key_secret,
             ecr_pull_policy=ecr_pull_policy,
             ssm_paths=ssm_paths,
             shared_values=shared_values,
@@ -133,6 +146,7 @@ class AgentsStack(Stack):
         self,
         shared_values: SharedValues,
         gemini_secret: secretsmanager.Secret,
+        langsmith_secret: secretsmanager.Secret,
         story_designer_image: ecr_assets.DockerImageAsset,
         tutor_agent_image: ecr_assets.DockerImageAsset,
     ) -> tuple[iam.Role, iam.Policy]:
@@ -169,6 +183,7 @@ class AgentsStack(Stack):
         for statement in custom_policy_statements:
             agent_execution_role.add_to_policy(statement)
         gemini_secret.grant_read(agent_execution_role)
+        langsmith_secret.grant_read(agent_execution_role)
 
         ecr_pull_policy = iam.Policy(
             self,
@@ -233,11 +248,33 @@ class AgentsStack(Stack):
         runtime.node.add_dependency(ecr_pull_policy)
         return runtime
 
+    def _langsmith_environment(self, ssm_paths: SSMParameterPaths) -> str:
+        """Return the LangSmith environment name for the deploy environment.
+
+        The deploy environment ("dev" / "stg" / "prd") is an SSM value resolved
+        by CloudFormation at deploy time, so it is mapped with a CfnMapping
+        rather than a Python conditional.
+        """
+        deploy_env = ssm.StringParameter.value_for_string_parameter(
+            self, ssm_paths.env
+        )
+        mapping = CfnMapping(
+            self,
+            "LangSmithEnvironments",
+            mapping={
+                "dev": {"name": "development"},
+                "stg": {"name": "staging"},
+                "prd": {"name": "production"},
+            },
+        )
+        return mapping.find_in_map(deploy_env, "name")
+
     def _create_tutor_runtime(
         self,
         image: ecr_assets.DockerImageAsset,
         execution_role: iam.Role,
         gemini_secret: secretsmanager.Secret,
+        langsmith_secret: secretsmanager.Secret,
         ecr_pull_policy: iam.Policy,
         ssm_paths: SSMParameterPaths,
         shared_values: SharedValues,
@@ -260,6 +297,11 @@ class AgentsStack(Stack):
             environment_variables={
                 "GEMINI_API_KEY_SECRET_ARN": gemini_secret.secret_arn,
                 "TUTOR_CHECKPOINT_TABLE_NAME": checkpoint_table.table_name,
+                "LANGSMITH_API_KEY_SECRET_ARN": langsmith_secret.secret_arn,
+                "LANGSMITH_TRACING": "true",
+                "LANGSMITH_ENDPOINT": "https://eu.api.smith.langchain.com",
+                "LANGSMITH_AGENT_ID": "sanora-tutor",
+                "LANGSMITH_AGENT_ENVIRONMENT": self._langsmith_environment(ssm_paths),
             },
             description="Sanora Finnish tutor AgentCore runtime",
         )
