@@ -48,6 +48,7 @@ class SharedValues:
 
     secret_manager_gemini_api_key_name: str = "GeminiApiKey"
     secret_manager_openai_api_key_name: str = "OpenAIApiKey"
+    secret_manager_langsmith_api_key_name: str = "LangSmithApiKey"
 
     agentcore_story_designer_runtime_name: str = "StoryDesignerRuntime"
     agentcore_tutor_runtime_name: str = "TutorRuntime"

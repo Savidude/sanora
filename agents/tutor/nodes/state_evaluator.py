@@ -5,7 +5,7 @@ from functools import cache
 from pathlib import Path
 
 from langchain_aws import ChatBedrockConverse
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.graph import END
 from langgraph.types import Command
 
@@ -14,6 +14,10 @@ from ..state import TutorState, story_state_to_dict
 from .conversation import latest_turn
 
 MODEL = TutorModel(model=LlmModel.AMAZON_NOVA_2_LITE, max_tokens=512)
+
+# Bedrock Converse rejects a conversation whose first non-system message is not
+# from the user, so a leading narrator message needs a user message before it.
+_CONVERSATION_START = HumanMessage(content="(The story begins. Narrator's message follows.)")
 
 
 def _get_system_prompt_for_state_evaluator(scenario: str) -> str:
@@ -62,11 +66,14 @@ def state_evaluator(state: TutorState) -> Command:
     # Only the latest exchange is needed to judge one decision: the narrator's
     # question and the learner's reply to it.
     try:
-        messages.extend(latest_turn(state.get("messages_english", [])))
+        turn = latest_turn(state.get("messages_english", []))
     except ValueError as error:
         raise ValueError(
             "State evaluator requires a latest English user message"
         ) from error
+    if isinstance(turn[0], AIMessage):
+        turn = [_CONVERSATION_START, *turn]
+    messages.extend(turn)
 
     evaluation = llm.invoke(messages)
     user_decision_match = evaluation.user_decision_match
