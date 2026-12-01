@@ -1,12 +1,13 @@
 """Service layer for the agent communication."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time, timedelta, timezone
 import json
 import logging
 import os
 import uuid
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import boto3
 from boto3.dynamodb.conditions import Key
@@ -26,6 +27,8 @@ from v1.service.session_registry import SessionRegistry
 
 logger = logging.getLogger(__name__)
 DATE_INDEX_NAME = "DateIndex"
+# Stories are filed by the learner's calendar day (matches the StoryDesigner).
+STORY_TIMEZONE = ZoneInfo("Europe/Helsinki")
 
 
 @dataclass(frozen=True)
@@ -82,9 +85,19 @@ class AgentCommunicationService:
 
     def get_daily_story(self, story_date: date) -> dict[str, Any] | None:
         """Get the first story created on the requested date."""
-        date_text = story_date.isoformat()
-        start_sort_key = f"{date_text}T00:00:00.000Z#"
-        end_sort_key = f"{date_text}T23:59:59.999Z#\uffff"
+        # created_at is stored in UTC, but the day belongs to Helsinki, so convert
+        # the local day's bounds to UTC (a midnight Helsinki run lands on the
+        # previous UTC day).
+        day_start = datetime.combine(story_date, time.min, tzinfo=STORY_TIMEZONE)
+        day_end = datetime.combine(
+            story_date + timedelta(days=1), time.min, tzinfo=STORY_TIMEZONE
+        )
+        start_sort_key = (
+            f"{day_start.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%S.%f}"[:-3] + "Z#"
+        )
+        end_sort_key = (
+            f"{day_end.astimezone(timezone.utc):%Y-%m-%dT%H:%M:%S.%f}"[:-3] + "Z#"
+        )
 
         table = self.dynamodb_resource.Table(os.environ["STORY_DESIGNER_TABLE_NAME"])
         response = table.query(
