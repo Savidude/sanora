@@ -13,7 +13,7 @@ from ..models import LlmModel, StateEvaluatorOutput, TutorModel
 from ..state import TutorState, story_state_to_dict
 from .conversation import latest_turn
 
-MODEL = TutorModel(model=LlmModel.ANTHROPIC_CLAUDE_HAIKU_4_5, max_tokens=512)
+MODEL = TutorModel(model=LlmModel.AMAZON_NOVA_2_LITE, max_tokens=512)
 
 
 def _get_system_prompt_for_state_evaluator(scenario: str) -> str:
