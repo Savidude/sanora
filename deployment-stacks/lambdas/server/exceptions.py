@@ -29,6 +29,14 @@ class ConversationHistoryError(Exception):
     """Raised when the conversation history table cannot be accessed."""
 
 
+class NothingToClarifyError(Exception):
+    """Raised when a session has no reviewed learner message to clarify."""
+
+
+class ClarificationError(Exception):
+    """Raised when the clarification LLM cannot be configured or invoked."""
+
+
 class TurnConflictError(Exception):
     """Raised when a turn step does not fit the session's current turn."""
 

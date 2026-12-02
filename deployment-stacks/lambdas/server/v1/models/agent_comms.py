@@ -32,10 +32,28 @@ class AdvanceDailyRequest(BaseModel):
     session_id: str = Field(min_length=1)
 
 
+class ClarifyDailyRequest(BaseModel):
+    """Required data for asking about the feedback on one reviewed message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str = Field(min_length=1)
+    message_id: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=2000)
+
+
+class DailyClarificationResponse(BaseModel):
+    """The Tutor's answer to a question about its feedback."""
+
+    session_id: str
+    answer: str
+
+
 class DailyReviewResponse(TutorReviewResponse):
     """Review of the learner's message, returned before the story continues."""
 
     session_id: str
+    message_id: str | None = None
 
 
 class DailyTutorResponse(TutorResponse):
@@ -50,6 +68,7 @@ class UserHistoryMessage(BaseModel):
 
     role: Literal["user"]
     created_at: datetime
+    message_id: str | None = None
     message: str
 
 

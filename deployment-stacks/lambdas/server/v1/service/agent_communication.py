@@ -16,6 +16,7 @@ from boto3.dynamodb.conditions import Key
 from exceptions import (
     AgentInvocationError,
     ConversationHistoryError,
+    NothingToClarifyError,
     SessionNotFoundError,
     SessionRegistryError,
     StoryNotFoundError,
@@ -23,7 +24,13 @@ from exceptions import (
 )
 from sanora_contracts import TutorTurnConflict
 from v1.service.agent_runtimes import Runtime
-from v1.service.conversation_history import ConversationHistory, utc_now
+from v1.service.clarifier import ClarificationContext, clarify
+from v1.service.conversation_history import (
+    TUTOR_ROLE,
+    USER_ROLE,
+    ConversationHistory,
+    utc_now,
+)
 from v1.service.session_registry import SessionRegistry
 
 logger = logging.getLogger(__name__)
@@ -46,6 +53,8 @@ class DailyReviewResult:
 
     session_id: str
     review_response: dict[str, Any]
+    # Identifies the stored message for `/clarify`; None if it was not stored.
+    message_id: str | None = None
 
 
 class AgentCommunicationService:
@@ -202,16 +211,72 @@ class AgentCommunicationService:
             payload={"kind": "continue", "message": message},
             runtime_session_id=session["runtime_session_id"],
         )
-        self._record_user_message(
+        message_id = self._record_user_message(
             user_sub=user_sub,
             session_id=session_id,
             user_message=message,
             user_sent_at=user_sent_at,
+            response_review=review_response.get("response_review"),
         )
         return DailyReviewResult(
             session_id=session_id,
             review_response=review_response,
+            message_id=message_id,
         )
+
+    def clarify_daily(
+        self,
+        *,
+        user_sub: str,
+        session_id: str,
+        message_id: str,
+        question: str,
+    ) -> str:
+        """Answer a question about the review of one learner message.
+
+        `message_id` is the ID `continue_daily` returned for that message, so
+        any review in the session can be clarified, before or after the story
+        is advanced.
+        """
+        self.session_registry.get_active_session(
+            user_sub=user_sub,
+            session_id=session_id,
+        )
+        history = self.get_daily_history(user_sub=user_sub, session_id=session_id)
+        context = self._reviewed_exchange(history, message_id)
+        return clarify(context, question)
+
+    @staticmethod
+    def _reviewed_exchange(
+        history: list[dict[str, Any]],
+        message_id: str,
+    ) -> ClarificationContext:
+        """Find a learner message by ID, its stored review and the question it answered."""
+        for index, item in enumerate(history):
+            if item.get("role") != USER_ROLE or item.get("message_id") != message_id:
+                continue
+            if not item.get("response_review"):
+                break
+
+            tutor_question = next(
+                (
+                    previous["tutor_response"]["message"]
+                    for previous in reversed(history[:index])
+                    if previous.get("role") == TUTOR_ROLE
+                ),
+                None,
+            )
+            if tutor_question is None:
+                break
+            # Normalise DynamoDB's Decimals so the review serialises as JSON.
+            review = json.loads(json.dumps(item["response_review"], default=str))
+            return ClarificationContext(
+                tutor_question=tutor_question,
+                user_response=item["message"],
+                review=review,
+            )
+
+        raise NothingToClarifyError("There is no stored review for that message")
 
     def advance_daily(
         self,
@@ -307,19 +372,20 @@ class AgentCommunicationService:
             raise SessionNotFoundError("Tutor session history was not found")
         return messages
 
-    def _record_user_message(self, **kwargs: Any) -> None:
-        """Store the learner's message without failing the Tutor exchange.
+    def _record_user_message(self, **kwargs: Any) -> str | None:
+        """Store the learner's message and return its ID, without failing the exchange.
 
         The Tutor runtime has already reviewed the message by the time this
         runs, so a history write failure is logged rather than surfaced.
         """
         try:
-            self.conversation_history.record_user_message(**kwargs)
+            return self.conversation_history.record_user_message(**kwargs)
         except ConversationHistoryError:
             logger.exception(
                 "Failed to record learner message for session %s",
                 kwargs.get("session_id"),
             )
+            return None
 
     def _record_history(self, **kwargs: Any) -> None:
         """Store a conversation turn without failing the Tutor exchange.
