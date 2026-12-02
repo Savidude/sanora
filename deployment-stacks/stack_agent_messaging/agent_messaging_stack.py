@@ -13,6 +13,7 @@ from aws_cdk import (
     aws_apigateway as apigw,
     aws_cloudwatch as cloudwatch,
     aws_scheduler as scheduler,
+    aws_secretsmanager as secretsmanager,
     aws_ssm as ssm,
     aws_s3 as s3,
     RemovalPolicy,
@@ -152,6 +153,12 @@ class AgentMessagingStack(Stack):
         for statement in custom_policy_statements:
             role.add_to_policy(statement)
 
+        gemini_secret = secretsmanager.Secret.from_secret_name_v2(
+            self,
+            "MessagingGeminiApiKeySecret",
+            shared_values.secret_manager_gemini_api_key_name,
+        )
+
         repository_root = Path(__file__).parents[2]
         messaging_function = _lambda.DockerImageFunction(
             self,
@@ -189,8 +196,10 @@ class AgentMessagingStack(Stack):
                     conversation_history_table.table_name
                 ),
                 "STORY_DESIGNER_BUCKET_NAME": story_bucket.bucket_name,
+                "GEMINI_API_KEY_SECRET_NAME": gemini_secret.secret_name,
             },
         )
+        gemini_secret.grant_read(messaging_function)
         story_designer_table.grant_read_data(messaging_function)
         tutor_session_table.grant_read_write_data(messaging_function)
         conversation_history_table.grant_read_write_data(messaging_function)
@@ -523,6 +532,14 @@ class AgentMessagingStack(Stack):
 
         advance_res = chat_res.add_resource("advance")
         advance_res.add_method(
+            "POST",
+            messaging_integration,
+            authorization_type=apigw.AuthorizationType.COGNITO,
+            authorizer=authorizer,
+        )
+
+        clarify_res = chat_res.add_resource("clarify")
+        clarify_res.add_method(
             "POST",
             messaging_integration,
             authorization_type=apigw.AuthorizationType.COGNITO,

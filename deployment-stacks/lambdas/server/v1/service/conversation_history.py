@@ -121,18 +121,28 @@ class ConversationHistory:
         session_id: str,
         user_message: str,
         user_sent_at: datetime,
-    ) -> None:
-        """Store a learner message on its own.
+        response_review: dict[str, Any] | None = None,
+    ) -> str:
+        """Store a learner message on its own and return its message ID.
 
         A learner turn has two steps, so the message is stored when it is
-        reviewed and the Tutor response is stored when the story advances.
+        reviewed and the Tutor response is stored when the story advances. The
+        review is kept with the message so the learner can ask about it later,
+        and the returned ID is how they refer to that review.
         """
+        message_id = uuid.uuid4().hex
+        content: dict[str, Any] = {"message_id": message_id, "message": user_message}
+        if response_review is not None:
+            # boto3 rejects floats, so round-trip through JSON as Decimals.
+            content["response_review"] = json.loads(
+                json.dumps(response_review), parse_float=Decimal
+            )
         item = self._item(
             user_sub=user_sub,
             session_id=session_id,
             role=USER_ROLE,
             created_at=user_sent_at,
-            content={"message": user_message},
+            content=content,
         )
         try:
             self.table.put_item(Item=item)
@@ -140,6 +150,7 @@ class ConversationHistory:
             raise ConversationHistoryError(
                 "Failed to record Tutor conversation history"
             ) from error
+        return message_id
 
     def get_history(
         self,

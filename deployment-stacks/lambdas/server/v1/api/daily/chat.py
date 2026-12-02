@@ -7,7 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from config.auth import get_cognito_sub
 from exceptions import (
     AgentInvocationError,
+    ClarificationError,
     ConversationHistoryError,
+    NothingToClarifyError,
     SessionNotFoundError,
     SessionRegistryError,
     StoryNotFoundError,
@@ -15,7 +17,9 @@ from exceptions import (
 )
 from v1.models.agent_comms import (
     AdvanceDailyRequest,
+    ClarifyDailyRequest,
     ContinueDailyRequest,
+    DailyClarificationResponse,
     DailyHistoryResponse,
     DailyReviewResponse,
     DailyTutorResponse,
@@ -94,6 +98,7 @@ async def continue_daily(
         {
             **result.review_response,
             "session_id": result.session_id,
+            "message_id": result.message_id,
         }
     )
 
@@ -128,6 +133,36 @@ async def advance_daily(
             "session_id": result.session_id,
         }
     )
+
+
+@chat_router.post("/clarify")
+async def clarify_daily(
+    request: ClarifyDailyRequest,
+    user_sub: str = Depends(get_cognito_sub),
+    service: AgentCommunicationService = Depends(agent_communication_service),
+) -> DailyClarificationResponse:
+    """Answer a question about the feedback on one reviewed learner message.
+
+    `message_id` is the ID returned by `/continue` (and listed by `/history`).
+    Returns 409 if that message has no stored review.
+    """
+    try:
+        answer = service.clarify_daily(
+            user_sub=user_sub,
+            session_id=request.session_id,
+            message_id=request.message_id,
+            question=request.question,
+        )
+    except SessionNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except NothingToClarifyError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except (SessionRegistryError, ConversationHistoryError) as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except ClarificationError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+    return DailyClarificationResponse(session_id=request.session_id, answer=answer)
 
 
 @chat_router.get("/history")
