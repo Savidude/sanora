@@ -20,7 +20,7 @@ from aws_cdk import (
 from constructs import Construct
 from shared_resource_config import SharedValues, SSMParameterPaths
 
-MESSAGING_TIMEOUT = Duration.seconds(59)
+MESSAGING_TIMEOUT = Duration.seconds(100)
 
 
 class AgentMessagingStack(Stack):
@@ -492,9 +492,8 @@ class AgentMessagingStack(Stack):
             cognito_user_pools=[user_pool],
         )
 
-        # Tutor turns run several LLM calls, so allow up to a minute, matching
-        # the messaging Lambda's timeout. Above 29 seconds requires the account's
-        # "Maximum integration timeout in milliseconds" quota to be raised.
+        # Tutor turns run several LLM calls, so allow up to 100 seconds, matching
+        # the messaging Lambda's timeout.
         messaging_integration = apigw.LambdaIntegration(
             messaging_function,
             proxy=True,

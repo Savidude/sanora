@@ -10,6 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import boto3
+from botocore.config import Config
 from boto3.dynamodb.conditions import Key
 
 from exceptions import (
@@ -52,7 +53,9 @@ class AgentCommunicationService:
 
     def __init__(self):
         self.agentcore_client = boto3.client(
-            "bedrock-agentcore", region_name="eu-central-1"
+            "bedrock-agentcore",
+            region_name="eu-central-1",
+            config=Config(read_timeout=100),
         )
         self.dynamodb_resource = boto3.resource("dynamodb", region_name="eu-central-1")
         self.s3_client = boto3.client("s3", region_name="eu-central-1")
