@@ -1,16 +1,16 @@
 """Contains nodes required for the functioning of the narrator agent"""
 
+import random
 from pathlib import Path
-from common.logger import get_logger
 
 from langchain_aws import ChatBedrockConverse
 from langgraph.types import Send
 
 from ..characters import NARRATOR, PROTAGONIST, build_messages_for_character
 from ..state import StoryState
-from .util import extract_text, generate_grammar_concept_lines, get_turns_remaining
-
-logger = get_logger(__name__)
+from ..narration.complications import story_direction
+from ..narration.leaked_reasoning import invoke_narrator
+from ..util import generate_grammar_concept_lines, get_turns_remaining
 
 PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
 
@@ -20,13 +20,64 @@ STORY_TEMPERATURES = [0.2, 0.5, 0.9]
 # on grammar coverage.
 WIND_DOWN_TEMPERATURE = 0.5
 
+# Number of not-yet-covered grammar concepts each candidate is asked to focus on. Candidates
+# get different focus concepts, so they differ in exactly what the decider scores on. One is
+# enough: asking for several per turn makes the narrator squeeze grammar in unnaturally.
+GRAMMAR_TARGETS_PER_CANDIDATE = 1
+
+
+def _assign_grammar_targets(
+    concept_codes: list[str], candidates: int, per_candidate: int
+) -> list[list[str]]:
+    """Split the unused grammar concepts into a focus group for each candidate.
+
+    Groups are disjoint while there are enough concepts. When there are fewer concepts than
+    candidates need, the groups are topped up from the remaining concepts so that no candidate
+    is left without a focus.
+    """
+    shuffled = random.sample(concept_codes, len(concept_codes))
+    groups = [
+        shuffled[i * per_candidate : (i + 1) * per_candidate] for i in range(candidates)
+    ]
+    for group in groups:
+        if shuffled and len(group) < per_candidate:
+            extras = [c for c in shuffled if c not in group]
+            group.extend(
+                random.sample(extras, min(per_candidate - len(group), len(extras)))
+            )
+    return groups
+
+
+def _build_grammar_focus(state: StoryState) -> str:
+    """Return the grammar section for this candidate, or nothing if it has no focus concept.
+
+    Only the candidate's focus concepts are shown, not the full list of unused ones: the
+    inspector checks every line against all unused concepts anyway, so listing them only
+    tempts the narrator to cram them in.
+    """
+    targets = set(state.get("_grammar_targets") or [])
+    target_lines = generate_grammar_concept_lines(
+        [
+            gc
+            for gc in state["progress"].get_unidentified_grammar_concepts()
+            if gc.grammar_concept_code in targets
+        ]
+    )
+    if not target_lines:
+        return ""
+    return (
+        (PROMPTS_DIR / "narrator_grammar_focus.md")
+        .read_text(encoding="utf-8")
+        .replace("<GRAMMAR_TARGETS>", "\n".join(target_lines))
+    )
+
 
 def _build_system_prompt_for_narrator(state: StoryState) -> str:
     """Build the system prompt for the narrator.
 
-    While building the story, the prompt pushes the story forward and lists the grammar
-    concepts that have not been used yet. During wind-down, those instructions are replaced
-    with instructions to close the story, and no grammar concepts are listed.
+    While building the story, the prompt pushes the story forward and names the candidate's
+    focus grammar concept. During wind-down, those instructions are replaced with instructions
+    to close the story, and no grammar concepts are listed.
     """
     template = (PROMPTS_DIR / "narrator_prompt_template.md").read_text(encoding="utf-8")
 
@@ -35,16 +86,16 @@ def _build_system_prompt_for_narrator(state: StoryState) -> str:
             encoding="utf-8"
         )
     else:
-        unidentified_grammar_concepts = state[
-            "progress"
-        ].get_unidentified_grammar_concepts()
-        grammar_concept_lines = generate_grammar_concept_lines(
-            unidentified_grammar_concepts
-        )
         mode_instructions = (
             (PROMPTS_DIR / "narrator_story_mode.md")
             .read_text(encoding="utf-8")
-            .replace("<GRAMMAR_CONCEPTS>", "\n".join(grammar_concept_lines))
+            .replace("<GRAMMAR_FOCUS>", _build_grammar_focus(state))
+            .replace(
+                "<STORY_DIRECTION>",
+                story_direction(
+                    state.get("complication_plan") or [], state.get("turn_count", 0)
+                ),
+            )
         )
 
     return template.replace("<MODE_INSTRUCTIONS>", mode_instructions.strip())
@@ -84,22 +135,7 @@ def narrator_variation(state: StoryState) -> dict:
         turn_note=_build_turn_note_for_narrator(state),
     )
 
-    text = ""
-    # Sometimes the LLM might return an empty response, so we retry a few times before giving up
-    for _ in range(3):
-        response = llm.invoke(messages)
-        text = extract_text(response.content).strip()
-        if text:
-            break
-        else:
-            logger.warning(
-                "Narrator returned an empty response",
-                extra={
-                    "attempt": _ + 1,
-                    "stop_reason": response.response_metadata.get("stopReason"),
-                },
-            )
-
+    text = invoke_narrator(llm, messages, purpose="story turn")
     return {"narrator_candidates": [text] if text else []}
 
 
@@ -111,9 +147,26 @@ def narrator_fan_out(state: StoryState) -> list[Send]:
     During wind-down only one variation is generated: the goal is to close the story, so
     candidates are no longer ranked on grammar coverage.
     """
-    temperatures = (
-        [WIND_DOWN_TEMPERATURE] if state.get("wind_down", False) else STORY_TEMPERATURES
+    if state.get("wind_down", False):
+        return [
+            Send("narrator_variation", {**state, "_temperature": WIND_DOWN_TEMPERATURE})
+        ]
+
+    unused_codes = [
+        gc.grammar_concept_code
+        for gc in state["progress"].get_unidentified_grammar_concepts()
+    ]
+    grammar_targets = _assign_grammar_targets(
+        unused_codes, len(STORY_TEMPERATURES), GRAMMAR_TARGETS_PER_CANDIDATE
     )
     return [
-        Send("narrator_variation", {**state, "_temperature": t}) for t in temperatures
+        Send(
+            "narrator_variation",
+            {
+                **state,
+                "_temperature": t,
+                "_grammar_targets": targets,
+            },
+        )
+        for t, targets in zip(STORY_TEMPERATURES, grammar_targets)
     ]

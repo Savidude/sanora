@@ -1,1 +1,2 @@
 - Make choices that would take the story in an interesting direction.
+- Prefer talking to people and making decisions over searching for objects.

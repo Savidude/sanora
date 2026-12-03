@@ -87,8 +87,8 @@ def test_prompt_lists_recent_scenarios_as_negative_examples():
 
 
 def test_generate_returns_stripped_text_and_rejects_empty():
-    bedrock = FakeBedrock("  Mia hears music.  ")
-    assert ScenarioGenerator(bedrock_client=bedrock).generate([]) == "Mia hears music."
+    bedrock = FakeBedrock("  You hear music.  ")
+    assert ScenarioGenerator(bedrock_client=bedrock).generate([]) == "You hear music."
     with pytest.raises(ScenarioGenerationError):
         ScenarioGenerator(bedrock_client=FakeBedrock(" ")).generate([])
 
@@ -150,3 +150,31 @@ def test_runtime_wraps_invalid_response():
     runtime = StoryDesignerRuntime(agentcore_client=FakeAgentCore(), runtime_arn="arn")
     with pytest.raises(AgentInvocationError):
         runtime.design_story("Mia hears music.")
+
+
+class SequenceBedrock(FakeBedrock):
+    def __init__(self, texts):
+        super().__init__("")
+        self.texts = list(texts)
+
+    def converse(self, **kwargs):
+        self.calls.append(kwargs)
+        return {"output": {"message": {"content": [{"text": self.texts.pop(0)}]}}}
+
+
+def test_prompt_asks_for_a_second_person_opening():
+    bedrock = FakeBedrock("You hear music.")
+    ScenarioGenerator(bedrock_client=bedrock).generate([])
+    assert '"you"' in bedrock.calls[0]["system"][0]["text"]
+
+
+def test_third_person_opening_is_retried():
+    bedrock = SequenceBedrock(["Mia hears music.", "Your partner is late again."])
+    assert ScenarioGenerator(bedrock_client=bedrock).generate([]) == "Your partner is late again."
+    assert len(bedrock.calls) == 2
+
+
+def test_last_opening_is_used_when_every_attempt_is_third_person():
+    bedrock = SequenceBedrock(["Mia hears music."] * 3)
+    assert ScenarioGenerator(bedrock_client=bedrock).generate([]) == "Mia hears music."
+    assert len(bedrock.calls) == 3

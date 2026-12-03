@@ -23,3 +23,8 @@ cdk.out
 
 # Langgraph compiled graphs
 .langgraph_api/
+
+# Do not commit agent files. If you need to know what the code does, go through it yourself. 
+# Or use your own coding agent, you lazy bum. Uncle Sammy needs you to use more RAM.
+CLAUDE.md
+AGENTS.md

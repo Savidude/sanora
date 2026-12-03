@@ -234,8 +234,9 @@ class AgentsStack(Stack):
             environment_variables={
                 "GEMINI_API_KEY_SECRET_ARN": gemini_secret.secret_arn,
                 "WIND_DOWN_GRAMMAR_CONCEPT_THRESHOLD": "3",
-                "WIND_DOWN_TURN_LIMIT": "5",
+                "WIND_DOWN_TURN_LIMIT": "3",
                 "MAX_STORY_TURNS": "30",
+                "MIN_STORY_TURNS": "15",
             },
             description="Sanora Finnish story designer AgentCore runtime",
         )

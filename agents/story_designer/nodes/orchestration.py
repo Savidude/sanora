@@ -7,8 +7,9 @@ from ..characters import LlmModel
 from ..models.curriculum import Curriculum
 from ..models.progress import GrammarConceptProgress, Progress, WordCategoryProgress
 from ..state import StoryState
+from .complications import COMPLICATION_TURNS, plan_complications
 from .narrator import narrator_fan_out
-from .util import extract_text, get_final_turn
+from .util import extract_text, get_final_turn, get_max_story_turns
 
 CURRICULUM: Curriculum = Curriculum.load()
 
@@ -40,6 +41,9 @@ def initialise_story(state: StoryState) -> dict:  # pylint: disable=unused-argum
         "messages": [story_opening],
         "story_lines": [f"--- {opening} ---"],
         "progress": _initialize_progress(),
+        "complication_plan": plan_complications(
+            get_max_story_turns() // COMPLICATION_TURNS
+        ),
         "wind_down": False,
     }
 

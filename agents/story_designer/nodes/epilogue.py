@@ -7,7 +7,7 @@ from langchain_aws import ChatBedrockConverse
 
 from ..characters import NARRATOR, PROTAGONIST, build_messages_for_character
 from ..state import StoryState
-from .util import extract_text
+from ..narration.leaked_reasoning import invoke_narrator
 
 logger = get_logger(__name__)
 
@@ -43,20 +43,7 @@ def narrator_epilogue(state: StoryState) -> dict:
         turn_note=EPILOGUE_TURN_NOTE,
     )
 
-    ending = ""
-    # Sometimes the LLM might return an empty response, so we retry a few times before giving up
-    for attempt in range(3):
-        response = llm.invoke(messages)
-        ending = extract_text(response.content).strip()
-        if ending:
-            break
-        logger.warning(
-            "Narrator returned an empty epilogue",
-            extra={
-                "attempt": attempt + 1,
-                "stop_reason": response.response_metadata.get("stopReason"),
-            },
-        )
+    ending = invoke_narrator(llm, messages, purpose="epilogue")
 
     if not ending:
         logger.error("Narrator failed to produce an epilogue; wrapping up without one")
