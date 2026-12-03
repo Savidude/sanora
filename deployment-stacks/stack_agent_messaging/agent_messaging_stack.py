@@ -392,7 +392,7 @@ class AgentMessagingStack(Stack):
                 "STORY_DESIGNER_BUCKET_NAME": story_bucket.bucket_name,
             },
         )
-        story_designer_table.grant_write_data(story_designer_function)
+        story_designer_table.grant_read_write_data(story_designer_function)
         story_bucket.grant_put(story_designer_function)
         return story_designer_function
 
