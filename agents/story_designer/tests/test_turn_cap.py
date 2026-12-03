@@ -4,8 +4,9 @@ from story_designer.models.content import PhraseAnalysis
 from story_designer.models.progress import GrammarConceptProgress, Progress
 from story_designer.nodes.aggregator import aggregator
 from story_designer.nodes.orchestration import check_ending
-from story_designer.nodes.util import (
+from story_designer.util import (
     get_max_story_turns,
+    get_min_story_turns,
     get_turns_remaining,
     get_wind_down_turn_limit,
 )
@@ -117,14 +118,31 @@ def test_story_ends_exactly_at_max_turns_when_grammar_never_covered():
 
 
 def test_story_ends_after_full_wind_down_when_grammar_covered_early():
-    """When grammar coverage triggers wind-down, every wind-down turn is played in
-    wind-down mode and the countdown reaches the final turn."""
+    """When grammar coverage is reached early, the story still runs to the minimum length:
+    wind-down is scheduled so its last turn lands exactly on the minimum, every wind-down
+    turn is played in wind-down mode, and the countdown reaches the final turn."""
     # Zero unidentified concepts: coverage is reached at the end of turn 1.
     state, wind_down_turns, turns_remaining = _simulate_story(
         _state(progress=_progress(unidentified=0))
     )
 
+    min_turns = get_min_story_turns()
+    limit = get_wind_down_turn_limit()
+    assert state["turn_count"] == min_turns
+    assert wind_down_turns == list(range(min_turns - limit + 1, min_turns + 1))
+    assert turns_remaining == list(range(limit, 0, -1))
+
+
+def test_story_ends_after_coverage_once_past_the_minimum(monkeypatch):
+    """Past the minimum length, coverage starts wind-down straight away."""
+    monkeypatch.setenv("MIN_STORY_TURNS", "3")
+    state, wind_down_turns, _ = _simulate_story(_state(progress=_progress(unidentified=0)))
+
     limit = get_wind_down_turn_limit()
     assert wind_down_turns == list(range(2, 2 + limit))
     assert state["turn_count"] == 1 + limit
-    assert turns_remaining == list(range(limit, 0, -1))
+
+
+def test_min_story_turns_never_exceeds_max(monkeypatch):
+    monkeypatch.setenv("MIN_STORY_TURNS", "99")
+    assert get_min_story_turns() == get_max_story_turns()

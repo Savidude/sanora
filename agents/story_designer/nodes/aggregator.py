@@ -5,7 +5,11 @@ import os
 from ..state import StoryState
 from ..models.content import PhraseAnalysis
 from ..models.progress import Progress
-from .util import get_max_story_turns, get_wind_down_turn_limit
+from ..util import (
+    get_max_story_turns,
+    get_min_story_turns,
+    get_wind_down_turn_limit,
+)
 
 
 def aggregator(state: StoryState) -> dict:
@@ -56,7 +60,11 @@ def aggregator(state: StoryState) -> dict:
     # maximum number of turns.
     turn_budget_reached = next_turn > get_max_story_turns() - get_wind_down_turn_limit()
 
-    if grammar_coverage_reached or turn_budget_reached:
+    # Grammar coverage only ends the story once it is long enough: the last wind-down turn
+    # must land on or after the minimum story length.
+    long_enough = next_turn + get_wind_down_turn_limit() - 1 >= get_min_story_turns()
+
+    if (grammar_coverage_reached and long_enough) or turn_budget_reached:
         update["wind_down"] = True
         update["wind_down_start_turn"] = next_turn
     return update

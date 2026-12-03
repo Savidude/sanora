@@ -4,6 +4,8 @@ grammar concepts and word categories.
 
 from pathlib import Path
 
+from common.logger import get_logger
+
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import SystemMessage, HumanMessage
 from langgraph.types import Send
@@ -11,7 +13,9 @@ from langgraph.types import Send
 from ..state import StoryState
 from ..models.progress import Progress
 from ..models.content import Phrase, PhraseAnalysis
-from .util import generate_grammar_concept_lines, generate_word_category_lines
+from ..util import generate_grammar_concept_lines, generate_word_category_lines
+
+logger = get_logger(__name__)
 
 
 def _load_inspector_template() -> str:
@@ -46,6 +50,32 @@ def _generate_inspector_system_prompt(progress: Progress) -> str:
     return _populate_template(template, grammar_lines, word_category_lines)
 
 
+def _drop_unknown_findings(analysis: PhraseAnalysis, progress: Progress) -> PhraseAnalysis:
+    """Remove findings whose code is not in the curriculum.
+
+    The inspector model sometimes invents codes (e.g. "adjectives"). Progress tracking raises
+    on unknown codes, which would fail the whole story, so they are dropped here instead.
+    """
+    grammar_codes = {gc.grammar_concept_code for gc in progress.grammar_concept_progress}
+    word_codes = {wc.word_category_code for wc in progress.word_category_progress}
+
+    grammar_findings = [
+        f for f in analysis.grammar_findings if f.grammar_concept_code in grammar_codes
+    ]
+    word_findings = [
+        f for f in analysis.word_findings if f.word_category_code in word_codes
+    ]
+    dropped = sorted(
+        {f.grammar_concept_code for f in analysis.grammar_findings} - grammar_codes
+    ) + sorted({f.word_category_code for f in analysis.word_findings} - word_codes)
+    if dropped:
+        logger.warning("Inspector returned unknown codes", extra={"codes": dropped})
+
+    return analysis.model_copy(
+        update={"grammar_findings": grammar_findings, "word_findings": word_findings}
+    )
+
+
 def inspector_fan_out(state: StoryState) -> list[Send]:
     """Fan out the inspector node for each narrator candidate."""
     candidates = state.get("narrator_candidates", [])
@@ -70,7 +100,8 @@ def inspector(state: StoryState) -> dict:
         ]
     )
 
-    phrase = Phrase(content=candidate_text, analysis=response)
+    analysis = _drop_unknown_findings(response, state["progress"])
+    phrase = Phrase(content=candidate_text, analysis=analysis)
     return {
         "inspector_results": [phrase],
     }

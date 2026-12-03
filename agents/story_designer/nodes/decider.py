@@ -2,6 +2,8 @@
 results and updating the story state.
 """
 
+import random
+
 from ..state import StoryState
 from ..models.content import Phrase
 from ..models.progress import Progress
@@ -41,8 +43,13 @@ def decider(state: StoryState) -> dict:
         for phrase in inspector_results
     ]
 
-    # select the phrase with the most newly identified grammar concepts
-    best_phrase = max(phrases_with_scores, key=lambda x: x[1])[0]
+    # Select the phrase with the most newly identified grammar concepts. Ties are broken at
+    # random: candidates arrive in temperature order, so always taking the first one would
+    # favour the lowest-temperature, most predictable line once grammar coverage saturates.
+    best_score = max(score for _, score in phrases_with_scores)
+    best_phrase = random.choice(
+        [phrase for phrase, score in phrases_with_scores if score == best_score]
+    )
     story_line = f"{NARRATOR.name}: {best_phrase.content}"
 
     new_story_lines = list(state.get("story_lines", [])) + [story_line]

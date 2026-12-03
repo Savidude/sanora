@@ -8,7 +8,7 @@ from common.logger import get_logger
 from langchain_aws import ChatBedrockConverse
 from ..characters import NARRATOR, PROTAGONIST, build_messages_for_character
 from ..state import StoryState
-from .util import extract_text, get_turns_remaining
+from ..util import extract_text, get_turns_remaining
 
 logger = get_logger(__name__)
 

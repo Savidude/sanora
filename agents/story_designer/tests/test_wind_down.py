@@ -14,6 +14,7 @@ from story_designer.nodes.narrator import (
     _build_turn_note_for_narrator,
     narrator_fan_out,
 )
+from story_designer.util import get_wind_down_turn_limit
 from story_designer.nodes.protagonist import (
     _build_turn_note_for_protagonist,
     _get_system_prompt_for_protagonist,
@@ -56,11 +57,13 @@ def _fake_llm(text: str) -> MagicMock:
 
 
 def test_narrator_prompt_builds_story_outside_wind_down():
-    """Outside wind-down, the narrator is asked for complications and grammar concepts."""
-    prompt = _build_system_prompt_for_narrator(_state(wind_down=False))
+    """Outside wind-down, the narrator is asked for complications and its focus concept."""
+    prompt = _build_system_prompt_for_narrator(
+        _state(wind_down=False, _grammar_targets=["to_be_verbs"])
+    )
 
     assert "BUILDING THE STORY" in prompt
-    assert "concrete complication" in prompt
+    assert "Story direction for this turn" in prompt
     assert "to_be_verbs" in prompt
     assert "ENDING THE STORY" not in prompt
     assert "<MODE_INSTRUCTIONS>" not in prompt
@@ -72,7 +75,7 @@ def test_narrator_prompt_closes_story_during_wind_down():
 
     assert "ENDING THE STORY" in prompt
     assert "BUILDING THE STORY" not in prompt
-    assert "concrete complication" not in prompt
+    assert "Story direction for this turn" not in prompt
     assert "grammar concepts" not in prompt
     assert "to_be_verbs" not in prompt
     assert "<MODE_INSTRUCTIONS>" not in prompt
@@ -102,16 +105,19 @@ def test_no_turn_notes_outside_wind_down():
 
 
 def test_turn_notes_count_down_during_wind_down():
-    """With 5 wind-down turns starting at turn 10, turn 11 (turn_count=10) has 4 left."""
-    state = _state(wind_down=True, wind_down_start_turn=10, turn_count=10)
+    """With wind-down starting at turn 10 (turn_count=9), each later turn has one fewer left."""
+    limit = get_wind_down_turn_limit()
+    # Turn 10 is the first wind-down turn, so the whole limit is still left.
+    state = _state(wind_down=True, wind_down_start_turn=10, turn_count=9)
 
-    assert "4 turns" in _build_turn_note_for_narrator(state)
-    assert "4 turns" in _build_turn_note_for_protagonist(state)
+    assert f"{limit} turns" in _build_turn_note_for_narrator(state)
+    assert f"{limit} turns" in _build_turn_note_for_protagonist(state)
 
 
 def test_turn_notes_flag_final_turn():
     """On the last wind-down turn, both characters are told it is the final turn."""
-    state = _state(wind_down=True, wind_down_start_turn=10, turn_count=13)
+    final_turn = 10 + get_wind_down_turn_limit() - 1
+    state = _state(wind_down=True, wind_down_start_turn=10, turn_count=final_turn - 1)
 
     assert "final turn" in _build_turn_note_for_narrator(state)
     assert "final action" in _build_turn_note_for_protagonist(state)

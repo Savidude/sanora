@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import random
+import re
 from typing import Any
 
 import boto3
@@ -14,6 +15,10 @@ from exceptions import ScenarioGenerationError
 from service import scenario_prompts as prompts
 
 logger = logging.getLogger(__name__)
+
+# Attempts at getting an opening that is written to the reader as "you".
+MAX_ATTEMPTS = 3
+_SECOND_PERSON = re.compile(r"\byou(?:r|rs|rself)?\b", re.IGNORECASE)
 
 
 class ScenarioGenerator:
@@ -53,9 +58,24 @@ class ScenarioGenerator:
         )
 
     def generate(self, recent_scenarios: list[str]) -> str:
-        """Return a new story opening that differs from *recent_scenarios*."""
+        """Return a new story opening that differs from *recent_scenarios*.
+
+        The opening must talk to the reader as "you". If the model writes it in the third
+        person, it is asked again; after MAX_ATTEMPTS the last opening is used anyway.
+        """
         user_prompt = self.build_prompt(recent_scenarios)
         logger.info("Scenario prompt: %s", user_prompt)
+        scenario = ""
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            scenario = self._converse(user_prompt)
+            if _SECOND_PERSON.search(scenario):
+                return scenario
+            logger.warning(
+                "Scenario is not written as 'you' (attempt %d): %s", attempt, scenario
+            )
+        return scenario
+
+    def _converse(self, user_prompt: str) -> str:
         response = self.bedrock_client.converse(
             modelId=self.model_id,
             system=[{"text": prompts.SYSTEM_PROMPT}],

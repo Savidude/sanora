@@ -28,8 +28,8 @@ PROTAGONISTS = (
     "a new nurse", "a tired chef", "a grandmother learning to skateboard",
     "a delivery rider", "a teenage chess champion", "a shy librarian",
     "a farmer with too many goats", "a famous actor in disguise",
-    "a robot that cleans windows", "twin brothers", "a wedding photographer",
-    "a bus driver on his last day", "an exchange student", "a park ranger",
+    "a robot that cleans windows", "one of twin brothers", "a wedding photographer",
+    "a bus driver on their last day", "an exchange student", "a park ranger",
     "a mail carrier", "a talking cat", "a nervous magician", "a ship's cook",
 )
 HOOKS = (
@@ -60,17 +60,25 @@ OPENING_STYLES = (
     "Start with a time and a place.",
 )
 
+# The reader plays the main character, and the story is told to them as "you". Openings are
+# written the same way, so it is never unclear which character the reader is: with a
+# third-person opening like "Mia's partner has not arrived", the story agents sometimes
+# mistook the reader for the partner.
 SYSTEM_PROMPT = (
     "You write story openings for language learners. Reply with ONLY the "
     "opening scene: at most 2 short sentences and under 40 words in total, "
     "in simple English (everyday words, no long clauses), that makes the "
-    "reader curious about what happens next. No title, no quotes, no preamble."
+    "reader curious about what happens next. No title, no quotes, no preamble.\n"
+    "The reader is the main character. Write in the second person: always call "
+    "the main character \"you\" and \"your\", never by a name, \"he\" or \"she\". "
+    "Other characters may have names. Do not start with \"You are\": show who "
+    "you are through what you do or where you are."
 )
 USER_PROMPT = (
     "Write the opening scene of a new story using these ingredients:\n"
     "- Genre: {genre}\n"
     "- Setting: {setting}\n"
-    "- Main character: {protagonist}\n"
+    "- Main character (the reader, written as \"you\"): {protagonist}\n"
     "- Inciting event: {hook}\n"
     "- Style: {style}\n"
     "{recent}"

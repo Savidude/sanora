@@ -2,7 +2,7 @@
 
 import pytest
 
-from story_designer.nodes.util import generate_grammar_concept_lines
+from story_designer.util import generate_grammar_concept_lines
 from story_designer.models.curriculum import GrammarConcept, Curriculum
 from story_designer.models.progress import Progress, GrammarConceptProgress
 

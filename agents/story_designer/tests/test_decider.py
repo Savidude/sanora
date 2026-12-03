@@ -382,7 +382,7 @@ class TestDecider:
         ):
             decider(state_copy)
 
-    def test_tie_breaking_selects_first_best(
+    def test_tie_breaking_picks_randomly_among_best(
         self, personal_pronouns_finding, progress_personal_pronouns_unidentified
     ):
         """Test that when multiple phrases have the same score, one is selected."""
@@ -403,15 +403,13 @@ class TestDecider:
             "wind_down": False,
         }
 
-        result = decider(state)
+        selected = {decider(state)["story_lines"][0] for _ in range(50)}
 
-        # One of them should be selected
-        assert len(result["story_lines"]) == 1
-        selected_content = result["story_lines"][0]
-        assert selected_content in [
+        # Ties are broken at random, so both tied phrases get picked over many runs
+        assert selected == {
             f"{NARRATOR.name}: First phrase",
             f"{NARRATOR.name}: Second phrase",
-        ]
+        }
 
     def test_complex_scenario_with_multiple_phrases(
         self,

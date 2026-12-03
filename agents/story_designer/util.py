@@ -2,14 +2,25 @@
 
 import os
 
-from ..models.progress import GrammarConceptProgress, WordCategoryProgress
+from .models.progress import GrammarConceptProgress, WordCategoryProgress
 
 DEFAULT_MAX_STORY_TURNS = 30
+DEFAULT_MIN_STORY_TURNS = 15
 
 
 def get_max_story_turns() -> int:
     """Hard upper bound on the number of turns (narrator + protagonist exchanges) in a story."""
     return int(os.getenv("MAX_STORY_TURNS", str(DEFAULT_MAX_STORY_TURNS)))
+
+
+def get_min_story_turns() -> int:
+    """Lower bound on the number of turns before the epilogue.
+
+    Grammar coverage alone does not end the story before this: wind-down starts no earlier
+    than needed for its last turn to land on this turn. Never above the maximum.
+    """
+    min_turns = int(os.getenv("MIN_STORY_TURNS", str(DEFAULT_MIN_STORY_TURNS)))
+    return min(min_turns, get_max_story_turns())
 
 
 def get_wind_down_turn_limit() -> int:
@@ -44,7 +55,7 @@ def generate_grammar_concept_lines(
     unidentified_concepts: list[GrammarConceptProgress],
 ) -> list[str]:
     """Generate formatted strings for unidentified grammar concepts."""
-    from .orchestration import CURRICULUM
+    from .nodes.orchestration import CURRICULUM
 
     lookup = CURRICULUM.grammar_concept_lookup
     return [
@@ -56,7 +67,7 @@ def generate_grammar_concept_lines(
 
 def generate_word_category_lines(categories: list[WordCategoryProgress]) -> list[str]:
     """Generate formatted strings for least identified word categories."""
-    from .orchestration import CURRICULUM
+    from .nodes.orchestration import CURRICULUM
 
     lookup = CURRICULUM.word_category_lookup
     return [
