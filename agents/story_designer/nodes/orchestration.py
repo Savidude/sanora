@@ -7,9 +7,9 @@ from ..characters import LlmModel
 from ..models.curriculum import Curriculum
 from ..models.progress import GrammarConceptProgress, Progress, WordCategoryProgress
 from ..state import StoryState
-from .complications import COMPLICATION_TURNS, plan_complications
+from ..narration.complications import COMPLICATION_TURNS, plan_complications
 from .narrator import narrator_fan_out
-from .util import extract_text, get_final_turn, get_max_story_turns
+from ..util import extract_text, get_final_turn, get_max_story_turns
 
 CURRICULUM: Curriculum = Curriculum.load()
 
