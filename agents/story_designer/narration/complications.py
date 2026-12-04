@@ -35,7 +35,7 @@ COMPLICATIONS = (
     "something breaks or runs out at a bad moment",
     "a character already in the story reveals a feeling or a wish they kept quiet",
     "someone gets the wrong idea about the user's character",
-    "money, a ticket, or permission is suddenly needed",
+    "a person who could help is not available, and someone unexpected steps in",
 )
 
 OPENING_PROBLEM_DIRECTION = (
@@ -46,8 +46,9 @@ OPENING_PROBLEM_DIRECTION = (
 # this, each arc becomes its own episode and the opening's goal is forgotten until the ending.
 INTRODUCE_DIRECTION = (
     "Introduce a new complication of this kind: {complication}. It must make the main goal "
-    "from the opening scene harder to reach, and it must involve the people and places "
-    "already in the story."
+    "from the opening scene harder to reach, and it must grow out of the people and places "
+    "already in the story. A new person may appear if the complication needs someone with "
+    "a job nobody in the story has."
 )
 DEVELOP_DIRECTION = (
     "Keep developing the current complication ({complication}). Make it harder or reveal "
@@ -56,8 +57,9 @@ DEVELOP_DIRECTION = (
 )
 TURNING_POINT_DIRECTION = (
     "Bring the current complication ({complication}) to a turning point this turn: it is "
-    "solved, or it changes the situation in a clear way. Show what this means for the main "
-    "goal from the opening scene. Do not add another problem."
+    "solved, or it changes the situation in a clear way. The change must be real: do not "
+    "replace the problem with a new requirement of the same kind. Show what this means for "
+    "the main goal from the opening scene. Do not add another problem."
 )
 
 

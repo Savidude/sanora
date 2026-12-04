@@ -8,6 +8,7 @@ from common.logger import get_logger
 from langchain_aws import ChatBedrockConverse
 from ..characters import NARRATOR, PROTAGONIST, build_messages_for_character
 from ..state import StoryState
+from ..narration.story_facts import story_facts_for_prompt
 from ..util import extract_text, get_turns_remaining
 
 logger = get_logger(__name__)
@@ -28,7 +29,9 @@ def _get_system_prompt_for_protagonist(state: StoryState) -> str:
         else "protagonist_story_mode.md"
     )
     mode_instructions = (PROMPTS_DIR / mode_file).read_text(encoding="utf-8")
-    return template.replace("<MODE_INSTRUCTIONS>", mode_instructions.strip())
+    return template.replace("<MODE_INSTRUCTIONS>", mode_instructions.strip()).replace(
+        "<STORY_FACTS>", story_facts_for_prompt(state.get("story_facts"))
+    )
 
 
 def _build_turn_note_for_protagonist(state: StoryState) -> str | None:

@@ -8,6 +8,7 @@ from langchain_aws import ChatBedrockConverse
 from ..characters import NARRATOR, PROTAGONIST, build_messages_for_character
 from ..state import StoryState
 from ..narration.leaked_reasoning import invoke_narrator
+from ..narration.story_facts import story_facts_for_prompt
 
 logger = get_logger(__name__)
 
@@ -39,7 +40,9 @@ def narrator_epilogue(state: StoryState) -> dict:
         story_lines=state.get("story_lines", []),
         speaker_name=NARRATOR.name,
         other_name=PROTAGONIST.name,
-        system_prompt=EPILOGUE_PROMPT_PATH.read_text(encoding="utf-8"),
+        system_prompt=EPILOGUE_PROMPT_PATH.read_text(encoding="utf-8").replace(
+            "<STORY_FACTS>", story_facts_for_prompt(state.get("story_facts"))
+        ),
         turn_note=EPILOGUE_TURN_NOTE,
     )
 

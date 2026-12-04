@@ -4,6 +4,7 @@
 from langgraph.graph import END, START, StateGraph
 
 from .nodes.aggregator import aggregator
+from .nodes.consistency_checker import consistency_checker, consistency_checker_fan_out
 from .nodes.decider import decider
 from .nodes.epilogue import narrator_epilogue
 from .nodes.inspector import inspector, inspector_fan_out
@@ -18,6 +19,7 @@ builder = StateGraph(StoryState)
 builder.add_node("initialise_story", initialise_story)
 builder.add_node("narrator_variation", narrator_variation)
 builder.add_node("inspector", inspector)
+builder.add_node("consistency_checker", consistency_checker)
 builder.add_node("decider", decider)
 builder.add_node("aggregator", aggregator)
 builder.add_node("protagonist_turn", protagonist_turn)
@@ -30,7 +32,13 @@ builder.add_conditional_edges(
     "initialise_story", narrator_fan_out, ["narrator_variation"]
 )
 builder.add_conditional_edges("narrator_variation", inspector_fan_out, ["inspector"])
+# Each draft is checked for grammar (inspector) and for fitting the story (consistency
+# checker) at the same time; the decider runs once both have finished.
+builder.add_conditional_edges(
+    "narrator_variation", consistency_checker_fan_out, ["consistency_checker"]
+)
 builder.add_edge("inspector", "decider")
+builder.add_edge("consistency_checker", "decider")
 builder.add_edge("decider", "aggregator")
 builder.add_edge("decider", "protagonist_turn")
 builder.add_edge("aggregator", "summarizer")

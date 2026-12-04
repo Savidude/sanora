@@ -1,5 +1,6 @@
 """Defines the characters that play in the story."""
 
+import os
 from enum import Enum
 from pydantic import BaseModel
 
@@ -10,6 +11,8 @@ class LlmModel(str, Enum):
     """Enum for supported LLM models that play the role of characters"""
 
     OPENAI_GPT_OSS_20B = "openai.gpt-oss-20b-1:0"
+    OPENAI_GPT_OSS_120B = "openai.gpt-oss-120b-1:0"
+    QWEN3_235B = "qwen.qwen3-235b-a22b-2507-v1:0"
     AMAZON_NOVA_MICRO = "eu.amazon.nova-micro-v1:0"
     ANTHROPIC_CLAUDE_HAIKU_4_5 = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
 
@@ -18,7 +21,8 @@ class Character(BaseModel):
     """A character in the story."""
 
     name: str
-    model: LlmModel
+    # A Bedrock model ID. Usually one of LlmModel, but the narrator's can be overridden.
+    model: str
     max_tokens: int = 64
 
 
@@ -73,6 +77,9 @@ PROTAGONIST = Character(
 
 NARRATOR = Character(
     name="Narrator",
-    model=LlmModel.OPENAI_GPT_OSS_20B,
+    # gpt-oss-120b: compared with 20b on the same openings, it contradicted the story half as
+    # often and wrote more vivid, coherent lines at the same length, for about the same time.
+    # NARRATOR_MODEL_ID lets evaluations compare narrator models without a code change.
+    model=os.environ.get("NARRATOR_MODEL_ID", LlmModel.OPENAI_GPT_OSS_120B.value),
     max_tokens=2048,
 )

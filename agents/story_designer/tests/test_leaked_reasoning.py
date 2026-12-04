@@ -45,6 +45,10 @@ CLEAN = [
     "Will you ask him where he will go?",
     "You turn onto Main Street, and the church comes into view. Will you drive to the door?",
     "Dan says, “We must hurry. We need to tie the rope now.” Will you help him?",
+    "The machine needs a card. Should you ask Mike for help, or try the other booths?",
+    "You log into the system and see the correct total is 3,287, but the entry for line 42 is "
+    "locked by another user. Will you call IT?",
+    "A file named “cost‑breakdown_backup_2024‑11‑30.xlsx” appears. Will you email it to Maya?",
 ]
 
 

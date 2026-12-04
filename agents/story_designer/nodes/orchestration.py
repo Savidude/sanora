@@ -5,6 +5,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 
 from ..characters import LlmModel
 from ..models.curriculum import Curriculum
+from ..models.facts import StoryFacts
 from ..models.progress import GrammarConceptProgress, Progress, WordCategoryProgress
 from ..state import StoryState
 from ..narration.complications import COMPLICATION_TURNS, plan_complications
@@ -44,6 +45,8 @@ def initialise_story(state: StoryState) -> dict:  # pylint: disable=unused-argum
         "complication_plan": plan_complications(
             get_max_story_turns() // COMPLICATION_TURNS
         ),
+        "story_facts": StoryFacts(),
+        "consistency_log": [],
         "wind_down": False,
     }
 
@@ -60,6 +63,11 @@ def check_ending(state: StoryState) -> str | list:
         return "narrator_epilogue"
 
     return narrator_fan_out(state)
+
+
+def clean_title(raw: str) -> str:
+    """Strip the quotation marks and Markdown the title model adds despite being told not to."""
+    return raw.strip().strip("*#").strip().strip('"\'“”‘’').strip()
 
 
 def wrap_story(state: StoryState) -> dict:
@@ -99,6 +107,6 @@ def wrap_story(state: StoryState) -> dict:
             HumanMessage(content=summary_text),
         ]
     )
-    title = extract_text(title_response.content).strip()
+    title = clean_title(extract_text(title_response.content))
 
     return {"full_story": formatted, "title": title}

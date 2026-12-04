@@ -1,5 +1,5 @@
 BUILDING THE STORY:
-- Take the story in an interesting but realistic direction after the user's input.
+- Take the story in an interesting direction after the user's input that makes sense in the story's world.
 - Do not let the story become only about normal daily events.
 - Story direction for this turn: <STORY_DIRECTION>
 - Make each turn about something concrete: what a person says, wants, or does, not only a description of the place.

@@ -72,7 +72,11 @@ SYSTEM_PROMPT = (
     "The reader is the main character. Write in the second person: always call "
     "the main character \"you\" and \"your\", never by a name, \"he\" or \"she\". "
     "Other characters may have names. Do not start with \"You are\": show who "
-    "you are through what you do or where you are."
+    "you are through what you do or where you are.\n"
+    "Make it clear what you want or have to do, so the story has a goal.\n"
+    "The ingredients are suggestions. If one does not fit naturally with the others, "
+    "change it so the scene makes sense. Small, playful touches of fantasy are fine; "
+    "keep the scene easy to picture."
 )
 USER_PROMPT = (
     "Write the opening scene of a new story using these ingredients:\n"

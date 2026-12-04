@@ -7,7 +7,9 @@ from langgraph.graph.message import add_messages
 from sanora_contracts import StoryTurnSummary
 from typing_extensions import TypedDict
 
+from .models.consistency import DraftCheck, TurnConsistency
 from .models.content import Phrase, PhraseAnalysis
+from .models.facts import StoryFacts
 from .models.progress import Progress
 
 
@@ -25,6 +27,14 @@ def _inspector_results_reducer(
     return existing + update
 
 
+def _consistency_results_reducer(
+    existing: list[DraftCheck], update: list[DraftCheck] | None
+) -> list[DraftCheck]:
+    if update is None:
+        return []
+    return existing + update
+
+
 class StoryState(TypedDict):
     """State of the story designer agent."""
 
@@ -33,10 +43,16 @@ class StoryState(TypedDict):
     story_lines: list[str]
     narrator_candidates: Annotated[list[str], _candidates_reducer]
     inspector_results: Annotated[list[Phrase], _inspector_results_reducer]
+    # One check per narrator draft from the consistency checker; the decider resets it.
+    consistency_results: Annotated[list[DraftCheck], _consistency_results_reducer]
+    # What the checker found each turn, kept for evaluation.
+    consistency_log: list[TurnConsistency]
     progress: Progress
     pending_analyses: PhraseAnalysis
     turn_count: int
     complication_plan: list[str]
+    # Who the people are and what is true in the story; updated by the summarizer each turn.
+    story_facts: StoryFacts
     turn_summaries: dict[int, StoryTurnSummary]
     wind_down: bool
     # First turn (1-indexed) played in wind-down mode; set when wind-down is triggered.

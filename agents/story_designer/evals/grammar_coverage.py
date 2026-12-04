@@ -76,6 +76,7 @@ def _run_story(opening: str) -> dict:
     concepts = progress.grammar_concept_progress
     covered = [c.grammar_concept_code for c in concepts if c.identified]
     missed = [c.grammar_concept_code for c in concepts if not c.identified]
+    consistency_log = result.get("consistency_log") or []
     return {
         "opening": opening,
         "turns": result.get("turn_count", 0),
@@ -87,6 +88,15 @@ def _run_story(opening: str) -> dict:
         "title": result.get("title", ""),
         "story_lines": result.get("story_lines", []),
         "ending": result.get("ending", ""),
+        "story_facts": (
+            result["story_facts"].model_dump() if result.get("story_facts") else None
+        ),
+        # Drafts the consistency checker rejected, and turns where every draft failed so a
+        # draft with problems went into the story.
+        "drafts_failed": sum(t.drafts_failed for t in consistency_log),
+        "drafts_checked": sum(t.drafts for t in consistency_log),
+        "turns_with_problem_kept": sum(1 for t in consistency_log if t.chosen_failed),
+        "consistency_log": [t.model_dump() for t in consistency_log],
     }
 
 
@@ -114,6 +124,12 @@ def _summary(results: list[dict]) -> dict:
             if len(r["missed"]) < int(os.environ["WIND_DOWN_GRAMMAR_CONCEPT_THRESHOLD"])
         ),
         "mean_concepts_covered": mean("concepts_covered"),
+        "mean_seconds": mean("seconds"),
+        "max_seconds": max(r["seconds"] for r in ok),
+        "draft_failure_rate": round(
+            sum(r["drafts_failed"] for r in ok) / max(1, sum(r["drafts_checked"] for r in ok)), 2
+        ),
+        "turns_with_problem_kept": sum(r["turns_with_problem_kept"] for r in ok),
         "concepts_total": ok[0]["concepts_total"],
         "most_missed": sorted(missed_counts.items(), key=lambda kv: -kv[1]),
     }
@@ -139,7 +155,14 @@ def main() -> None:
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
         results = list(pool.map(_run_story, openings))
 
-    report = {"label": args.label, "summary": _summary(results), "stories": results}
+    from story_designer.characters import NARRATOR
+
+    report = {
+        "label": args.label,
+        "narrator_model": NARRATOR.model,
+        "summary": _summary(results),
+        "stories": results,
+    }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps({"label": args.label, **report["summary"]}, indent=2))

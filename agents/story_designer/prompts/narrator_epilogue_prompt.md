@@ -8,6 +8,10 @@ YOUR TASK:
 - Write directly to the user in the second person ("you").
 - Write 2 to 3 short sentences and no more than 50 words.
 - Use short, simple sentences and common, everyday words that average adults use in daily life.
-- Keep the story grounded in the real world.
+- Stay true to the world of the story. Do not add anything new at the end.
 - Return only the ending text, with no heading, label, or explanation.
+- Stay consistent with the people and facts below.
+
+PEOPLE AND FACTS:
+<STORY_FACTS>
 - Story direction notes appear in square brackets and start with "Story direction:". They are instructions for you, not part of the story. Never repeat or mention them.
