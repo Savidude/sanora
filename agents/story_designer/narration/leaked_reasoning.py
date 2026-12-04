@@ -1,9 +1,10 @@
 """Catch the narrator's planning text before it reaches the story.
 
-gpt-oss sometimes writes its reasoning into the answer instead of the reasoning block, for
+gpt-oss-20b sometimes wrote its reasoning into the answer instead of the reasoning block, for
 example "We need to produce 3 turns. ... Let's write.You accept the loan." or a long loop of
 "Must not add new problem." before the real line. Those words would be shown to learners as
-part of the story.
+part of the story. gpt-oss-120b, the narrator now, has not leaked in evaluations so far, but
+no one reads a story before learners do, so this stays as a cheap safety net.
 
 The narrator always talks to the user as "you" and never talks about the story itself, so
 lines that mention the user, turns, nudges, grammar or story directions, or that start like a
@@ -16,6 +17,7 @@ from collections import Counter
 
 from common.logger import get_logger
 
+from ..models.curriculum import Curriculum
 from ..util import extract_text
 
 logger = get_logger(__name__)
@@ -23,10 +25,23 @@ logger = get_logger(__name__)
 # Attempts before falling back to cutting the leaked sentences out of the last answer.
 MAX_ATTEMPTS = 3
 
+# Concept codes the narrator is shown, such as direction_of_movement. Only codes with an
+# underscore: the others ("time", "colours", "furniture") are ordinary story words.
+_CONCEPT_CODES = sorted(
+    {
+        item.code
+        for level in Curriculum.load().levels
+        for item in [*level.grammar_concepts, *level.word_categories]
+        if "_" in item.code
+    },
+    key=len,
+    reverse=True,
+)
+
 # Words about writing the story rather than the story itself. Checked per sentence.
 _META_PATTERNS = [
+    # "the user's action", but not "another user" in a story about an office.
     r"\bthe user'?s?\b",
-    r"\buser\b",
     r"\bassistant turns?\b",
     r"\bnudges?\b",
     r"\bstory direction\b",
@@ -40,13 +55,12 @@ _META_PATTERNS = [
     r"\bsentences\b",
     r"\blet'?s (?:write|produce|craft|respond|answer|output|draft|do it|do that|incorporate)\b",
     r"\bincorporate\b",
-    # Grammar concept codes such as direction_of_movement.
-    r"\b[a-z]+_[a-z_]+\b",
+    r"\b(?:" + "|".join(map(re.escape, _CONCEPT_CODES)) + r")\b",
 ]
 # Sentences that read like a plan, e.g. "We need to produce..." or "Must keep...". Checked
 # with dialogue removed, so a character saying "We must hurry" is not matched.
 _PLAN_START = (
-    r"^(?:(?:we|i) (?:need to|must|should|have to|will now)|must|ensure|need to|should|"
+    r"^(?:(?:we|i) (?:need to|must|should|have to|will now)|must|ensure|need to|should(?! you\b)|"
     r"provide|end with|end\.?$|that ends\.?$)"
 )
 _LEAK = re.compile("|".join(_META_PATTERNS), re.IGNORECASE)

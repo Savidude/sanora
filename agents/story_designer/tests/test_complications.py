@@ -75,3 +75,11 @@ def test_all_candidates_in_a_turn_share_the_same_direction():
 def test_every_complication_step_points_back_to_the_opening_goal():
     for turn_count in range(COMPLICATION_TURNS, 2 * COMPLICATION_TURNS):
         assert "main goal from the opening scene" in story_direction(PLAN, turn_count)
+
+
+def test_title_quotes_and_markdown_are_removed():
+    from story_designer.nodes.orchestration import clean_title
+
+    assert clean_title('"Snowbound Journey to a New Beginning"') == "Snowbound Journey to a New Beginning"
+    assert clean_title("**“The Last Bus”**\n") == "The Last Bus"
+    assert clean_title("Tom's Cake") == "Tom's Cake"

@@ -10,6 +10,7 @@ from ..characters import NARRATOR, PROTAGONIST, build_messages_for_character
 from ..state import StoryState
 from ..narration.complications import story_direction
 from ..narration.leaked_reasoning import invoke_narrator
+from ..narration.story_facts import story_facts_for_prompt
 from ..util import generate_grammar_concept_lines, get_turns_remaining
 
 PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
@@ -98,7 +99,9 @@ def _build_system_prompt_for_narrator(state: StoryState) -> str:
             )
         )
 
-    return template.replace("<MODE_INSTRUCTIONS>", mode_instructions.strip())
+    return template.replace("<MODE_INSTRUCTIONS>", mode_instructions.strip()).replace(
+        "<STORY_FACTS>", story_facts_for_prompt(state.get("story_facts"))
+    )
 
 
 def _build_turn_note_for_narrator(state: StoryState) -> str | None:
