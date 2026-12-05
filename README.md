@@ -1,457 +1,262 @@
 # Sanora - AI-Powered Finnish Language Tutor
 
-**Sanora** is a conversational Finnish language tutor built with Amazon Bedrock AgentCore. It provides immersive, scenario-based learning experiences for A1-level Finnish learners through natural conversation practice.
+**Sanora** teaches Finnish through short interactive stories. Each day a new story
+is generated, and learners play through it in Finnish. Each learner reply is reviewed
+for grammar and vocabulary before the story moves on. The stories are aimed at adult
+beginners (CEFR A1).
+
+Sanora runs on AWS. Its two AI agents are LangGraph graphs hosted on
+**Amazon Bedrock AgentCore**:
+
+- The **Story Designer** writes one new story every night. The story is designed to
+  use as many curriculum grammar concepts as possible.
+- The **Tutor** plays that story with each learner. It tells the story in Finnish,
+  reviews every reply, and guides the learner from one story decision to the next.
+
+The web app lives in a separate repository,
+[sanora-frontend](https://github.com/Savidude/sanora-frontend). It is a React + Vite
+app hosted on AWS Amplify.
+
+## How it works
+
+### The learner's experience
+
+1. **Pick a story.** The calendar shows every story for the month and the learner's
+   progress in each: not started, in progress, or complete. It also shows the grammar
+   concepts each story uses. Stories are filed by Helsinki calendar day.
+2. **Read the story in Finnish.** Each Tutor message is in simple Finnish. Each word
+   has an English gloss, written like `ojentaa[[hands]]`, and harder phrases also get
+   a short English note in parentheses. The full English text and 3–5 one-word hint
+   words come with every message.
+3. **Reply in Finnish.** The learner writes what they want to do next. Sanora first
+   returns a **review** of the reply: `correct`, `minor` or `incorrect`, with
+   feedback, corrections and an explanation. Then it **continues the story**.
+4. **Ask about the feedback.** The learner can ask a follow-up question about any
+   review, such as "why is it *minulla* and not *minä*?", and gets an answer in
+   English with Finnish examples.
+5. **Finish the story.** When the learner has made every decision, the story's
+   ending is shown. Learners can leave and come back later: the conversation history
+   is saved and the session resumes where they left off.
+
+### Daily story generation (Story Designer)
+
+At midnight Helsinki time, EventBridge Scheduler invokes the `story-designer` Lambda,
+which then:
+
+1. Asks Amazon Nova 2 Lite for a short opening scene in simple English, built around
+   a random variation seed.
+2. Invokes the **Story Designer** AgentCore runtime with that opening.
+3. Stores the result: the story's turns go to S3, and the story's metadata and
+   per-grammar-concept results go to DynamoDB, indexed by month and by identified
+   concept.
+
+Inside the agent ([agents/story_designer/](agents/story_designer/)), two LLMs act the
+story out turn by turn:
+
+```
+initialise_story
+  └─► narrator_variation ×3 (temperatures 0.2 / 0.5 / 0.9)
+        └─► inspector ×3 (finds the grammar concepts each draft uses)
+              └─► decider (keeps the draft that covers the most new concepts)
+                    ├─► aggregator (updates coverage, decides when to wind down)
+                    └─► protagonist_turn (plays the learner's reply)
+                          └─► summarizer (one {event, decision} summary per turn)
+                                └─► check_ending ─► next turn | narrator_epilogue ─► wrap_story
+```
+
+| Role | Model |
+|---|---|
+| Narrator and epilogue | `gpt-oss-20b` (Bedrock) |
+| Protagonist (stands in for the learner) | Amazon Nova Micro (Bedrock) |
+| Grammar inspector | `gemini-3.1-flash-lite-preview` |
+| Turn summarizer | Claude Haiku 4.5 (Bedrock) |
+| Title | Amazon Nova Micro (Bedrock) |
+
+The curriculum is in
+[agents/story_designer/curriculum/](agents/story_designer/curriculum/). It has 7
+levels, with 23 grammar concepts in total (for example personal pronouns, negative
+sentences, locative cases and the simple past tense), plus word categories such as
+greetings, weekdays, colours and places in town.
+
+Once few concepts are left uncovered, or the turn cap is near, the story winds down
+for a few turns and the narrator writes an epilogue. The output contract,
+`StoryDesignerResponse`, holds the opening scenario, a title, the ending, the per-turn
+`story_states` and the grammar coverage.
+
+### Playing a story (Tutor)
+
+The Tutor ([agents/tutor/](agents/tutor/)) receives the day's story: the opening,
+each turn's *event* and *expected learner action*, and the ending. It then runs the
+story as a conversation. Each session's state is checkpointed to DynamoDB, with a
+30-day TTL.
+
+A learner turn runs in **two steps**, so that the review appears before the story
+continues:
+
+```
+continue:  learner message ─► reviewer ─► (review returned)
+
+advance:   state_evaluator ─┬─► facilitator ────────────┐
+                            ├─► force_decision_gate ─►  │
+                            │     fallback_facilitator ─┤─► translator ─► (Finnish message)
+                            └─► story_ending ───────────┘
+```
+
+| Node | Model | Job |
+|---|---|---|
+| `reviewer` | Gemini 3.8 Flash | Grades the learner's Finnish and gives corrections and explanations |
+| `state_evaluator` | Amazon Nova 2 Lite | Decides whether the learner chose the story's expected action |
+| `facilitator` | Claude Haiku 4.5 | Narrates the next event in English and asks for the next decision |
+| `force_decision_gate` | none (a fixed rule) | After `TUTOR_NUDGES_BEFORE_FORCE` nudges (default 2), completes the expected action for the learner so the story never gets stuck |
+| `fallback_facilitator` | Claude Haiku 4.5 | Writes a nudge, a small in-story obstacle that steers toward the expected action, or the narration when the action is forced |
+| `story_ending` | none | Shows the Story Designer's ending after the last decision |
+| `translator` | Gemini 3.5 Flash Lite | Translates the English narration into A1 Finnish with glosses and hint words |
+
+When LangSmith is configured, tracing for the Tutor is turned on.
+
+### Messaging API
+
+A containerized FastAPI app ([deployment-stacks/lambdas/server/](deployment-stacks/lambdas/server/))
+runs on Lambda behind API Gateway, with a Cognito authorizer. It:
+
+- links each public session ID to the Cognito user and to a private AgentCore runtime
+  session ID;
+- loads the day's story from DynamoDB and S3, and passes it to the Tutor;
+- saves every user and Tutor message, so that conversations can be rebuilt and
+  resumed;
+- answers follow-up questions about feedback through Gemini directly (`/clarify`).
 
 ## Architecture
 
-### Deployment Overview
-
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                         AWS Infrastructure                       │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│  ┌──────────────┐      ┌──────────────────┐   ┌─────────────┐ │
-│  │   Amplify    │      │   API Gateway    │   │   Cognito   │ │
-│  │  (Frontend)  │─────▶│  + Authorizer    │──▶│ User Pool   │ │
-│  └──────────────┘      └────────┬─────────┘   └─────────────┘ │
-│         │                        │                               │
-│         │                        ▼                               │
-│         │               ┌─────────────────┐                     │
-│         │               │ Lambda Function │                     │
-│         │               │  (Container)    │                     │
-│         │               └────────┬────────┘                     │
-│         │                        │                               │
-│         │                        ▼                               │
-│         │          ┌──────────────────────────┐                 │
-│         │          │  Bedrock AgentCore       │                 │
-│         │          │  (Tutor Agent Runtime)   │                 │
-│         │          └────────┬─────────────────┘                 │
-│         │                   │                                    │
-│         │                   ▼                                    │
-│         │          ┌──────────────────────┐                     │
-│         │          │  Secrets Manager     │                     │
-│         │          │  (API Keys)          │                     │
-│         │          └──────────────────────┘                     │
-│         │                                                        │
-│         └──────────▶ SSM Parameters (Config Sharing)            │
-│                                                                  │
-└─────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────┐
+│                              AWS (eu-central-1)                            │
+├────────────────────────────────────────────────────────────────────────────┤
+│                                                                            │
+│  Amplify (sanora-frontend)                                                 │
+│        │                                                                   │
+│        ▼                                                                   │
+│  API Gateway (REST, Cognito authorizer) ──► Cognito User Pool              │
+│        │                                                                   │
+│        ▼                                                                   │
+│  messaging-service Lambda (FastAPI) ──────► DynamoDB: sessions, history    │
+│        │                     │                                             │
+│        │                     └────────────► DynamoDB stories + S3 stories  │
+│        ▼                                          ▲                        │
+│  AgentCore: Tutor runtime ──► DynamoDB          │                          │
+│                               checkpoints       │                          │
+│                                                   │                        │
+│  EventBridge Scheduler (00:00 Helsinki)           │                        │
+│        │                                          │                        │
+│        ▼                                          │                        │
+│  story-designer Lambda ──► AgentCore: Story Designer runtime               │
+│                                                                            │
+│  Secrets Manager: GeminiApiKey, LangSmithApiKey                            │
+│  SSM Parameter Store: /sanora/* (shared config across stacks)              │
+│  Bedrock: Nova, Claude Haiku, gpt-oss models                               │
+└────────────────────────────────────────────────────────────────────────────┘
 
-┌─────────────────────────────────────────────────────────────────┐
-│                       CI/CD Pipeline                             │
-├─────────────────────────────────────────────────────────────────┤
-│                                                                  │
-│  GitHub Actions ─▶ Build Container ─▶ ECR ─▶ Deploy to         │
-│                                                AgentCore         │
-│                                                                  │
-└─────────────────────────────────────────────────────────────────┘
+GitHub Actions (push to main) ─► cdk deploy AgentsStack ─► AgentMessagingStack ─► FrontendStack
 ```
 
-### AWS Infrastructure Components
+### CDK stacks
 
-Sanora is deployed across three AWS CDK stacks:
+| Stack | Creates |
+|---|---|
+| **AgentsStack** | The Story Designer and Tutor container images (linux/arm64, built by CDK); both AgentCore runtimes and their execution role; the Tutor checkpoint table; the `GeminiApiKey` and `LangSmithApiKey` secrets; SSM parameters holding the runtime ARNs |
+| **AgentMessagingStack** | The Cognito user pool and client; the stories table (`DateIndex`, `IdentifiedConceptIndex`), session table and conversation history table; the `sanora-stories-bucket-<env>` bucket; the messaging Lambda and REST API (100 s timeout); the story-designer Lambda (10 min timeout) with its daily schedule and an error alarm |
+| **FrontendStack** | An Amplify app connected to the frontend GitHub repo, with Cognito and API settings read from SSM |
 
-1. **AgentsStack** - Core agent infrastructure
-   - ECR repository for agent containers
-   - IAM execution roles for Bedrock AgentCore
-   - S3 bucket for agent artifacts
-   - AWS Secrets Manager for API keys
-   - SSM parameters for resource sharing
-
-2. **AgentMessagingStack** - API and authentication
-   - Amazon Cognito for user authentication
-   - Lambda function (containerized) for message handling
-   - API Gateway with Cognito authorizer
-   - Integration with Bedrock AgentCore runtime
-
-3. **FrontendStack** - Web application hosting
-   - AWS Amplify for frontend deployment
-   - Automatic deployment from GitHub repository
-   - Environment variable injection from SSM parameters
-
-### Application Architecture
+### Repository layout
 
 ```
 sanora/
-├── agents/                      # AI Agent implementations
-│   ├── models/                 # Agent base classes and configuration
-│   ├── prompts/                # System prompts for different AI roles
-│   └── tutor_agent.py          # Main AgentCore entrypoint
-├── deployment-stacks/          # AWS CDK infrastructure code
-│   ├── app.py                  # CDK app entry point
-│   ├── stack_agents/           # AgentsStack definition
-│   ├── stack_agent_messaging/  # AgentMessagingStack definition
-│   ├── stack_frontend/         # FrontendStack definition
-│   └── lambdas/server/         # Lambda function code
-│       ├── main.py             # FastAPI application
-│       ├── config/             # Middleware and logging
-│       └── v1/                 # API version 1
-│           ├── api/            # REST endpoints
-│           ├── models/         # Pydantic data models
-│           └── service/        # Business logic layer
-└── .github/workflows/          # CI/CD for agent deployment
+├── agents/                         # AgentCore agents (uv project)
+│   ├── story_designer_agent.py     # Story Designer entrypoint
+│   ├── tutor_agent.py              # Tutor entrypoint (initialize / continue / advance)
+│   ├── Dockerfile                  # Story Designer image
+│   ├── Dockerfile.tutor            # Tutor image
+│   ├── langgraph.json              # Both graphs, for `langgraph dev`
+│   ├── story_designer/
+│   │   ├── graph.py, state.py, characters.py
+│   │   ├── nodes/                  # narrator, inspector, decider, aggregator, ...
+│   │   ├── prompts/                # Markdown prompts
+│   │   ├── curriculum/level_*/     # Grammar concepts and word categories
+│   │   └── tests/
+│   └── tutor/
+│       ├── graph.py, state.py, models.py
+│       ├── nodes/                  # reviewer, translator, facilitator, ...
+│       ├── prompts/
+│       └── tests/
+├── packages/sanora-contracts/      # Shared Pydantic models (agents ⇄ Lambdas)
+├── deployment-stacks/              # AWS CDK app
+│   ├── app.py
+│   ├── shared_resource_config.py   # Resource names and SSM parameter paths
+│   ├── stack_agents/
+│   ├── stack_agent_messaging/
+│   ├── stack_frontend/
+│   └── lambdas/
+│       ├── server/                 # Messaging API (FastAPI + Mangum)
+│       └── story_designer/         # Daily story generation handler
+├── examples/story_retrieval/       # Scripts that query stored stories
+└── .github/workflows/              # deploy-cdk-stacks.yml
 ```
 
-### AI Agent Pipeline
-
-1. **Teacher Agent** (Gemini 2.5 Flash)
-   - Generates conversational responses in Finnish
-   - Provides grammar corrections and explanations
-   - Creates contextual vocabulary suggestions
-
-2. **Extractor Agent** (GPT-4o)
-   - Parses teacher responses into structured JSON
-   - Categorizes message types (initiation, feedback, conclusion)
-   - Extracts error details and learning metadata
-
-## AWS Deployment Guide
-
-### Prerequisites
-
-- AWS Account with:
-  - Bedrock AgentCore access enabled
-  - Permissions to create IAM roles, Lambda functions, API Gateway, Cognito, and Amplify resources
-- AWS CLI configured with appropriate credentials
-- Python 3.12+
-- Node.js 18+ and AWS CDK CLI (`npm install -g aws-cdk`)
-- OpenAI API key (for Extractor Agent)
-- Google Gemini API key (for Teacher Agent)
-- GitHub account with repository access
-
-- **Forked frontend repository:**
-  1. Go to https://github.com/Savidude/sanora-frontend
-  2. Click **Fork** to create your own copy
-  3. Clone your forked repository locally (optional, for development)
-- **GitHub Personal Access Token:**
-  1. Go to GitHub **Settings > Developer settings > Personal access tokens > Tokens (classic)**
-  2. Click **Generate new token (classic)**
-  3. Give it a descriptive name (e.g., "Sanora Amplify Deployment")
-  4. Select the following scopes:
-     - `repo` (all sub-scopes)
-     - `admin:repo_hook` (all sub-scopes)
-  5. Click **Generate token**
-  6. **Copy the token immediately** (you won't be able to see it again)
-  7. Set as environment variable: `export GITHUB_TOKEN="your-github-personal-access-token"`
-  8. **Important:** Keep this token secure. Do not commit it to version control.
-
-- **AWS SSM Parameter for Environment:**
-  
-  Create an SSM parameter to specify your deployment environment:
-  
-  ```bash
-  # Set your environment (dev, stg, or prd)
-  aws ssm put-parameter \
-    --name "/sanora/env" \
-    --value "dev" \
-    --type "String" \
-    --description "Sanora deployment environment" \
-    --region $CDK_DEFAULT_REGION
-  ```
-  
-  **Note:** Change the value to `stg` (staging) or `prd` (production) as appropriate for your deployment.
-
-### Step 1: Deploy the AgentsStack
-
-The AgentsStack creates the foundational infrastructure for your AI agents.
-
-```bash
-# Clone the repository
-git clone https://github.com/Savidude/sanora.git
-cd sanora/deployment-stacks
-
-# Set up AWS credentials
-export AWS_ACCOUNT_ID="your-account-id"
-export CDK_DEFAULT_REGION="eu-central-1"  # or your preferred region
-export ACCOUNT_ID=$AWS_ACCOUNT_ID
-
-# Install CDK dependencies
-pip install -r requirements.txt
-
-# Bootstrap CDK (first time only)
-cdk bootstrap aws://$AWS_ACCOUNT_ID/$CDK_DEFAULT_REGION
-
-# Deploy the AgentsStack
-cdk deploy AgentsStack
-```
-
-This creates:
-- ECR repository for agent containers
-- IAM roles for agent execution and CI/CD
-- S3 bucket for agent artifacts
-- Secrets Manager secrets (empty, to be filled in Step 3)
-- SSM parameters for cross-stack resource sharing
-
-### Step 2: Configure and Launch AgentCore Runtime
-
-Use GitHub Actions workflows to build and deploy your AI agent to Bedrock AgentCore.
-
-#### 2.1 Create IAM User for GitHub Actions
-
-Create an IAM user with permissions to deploy the agent to Bedrock AgentCore:
-
-1. **Create the IAM user:**
-   ```bash
-   aws iam create-user --user-name sanora-agentcore-cicd-user
-   ```
-
-2. **Attach the CI/CD policy** (created by AgentsStack in Step 1):
-   ```bash
-   aws iam attach-user-policy \
-     --user-name sanora-agentcore-cicd-user \
-     --policy-arn arn:aws:iam::${AWS_ACCOUNT_ID}:policy/SanoraAgentcoreCICDUserPolicy
-   ```
-
-3. **Create access keys:**
-   ```bash
-   aws iam create-access-key --user-name sanora-agentcore-cicd-user
-   ```
-   
-   **Important:** Save the `AccessKeyId` and `SecretAccessKey` from the output. You'll need these in the next step.
-
-#### 2.2 Configure GitHub Repository Secrets and Variables
-
-In your GitHub repository, navigate to **Settings > Secrets and variables > Actions** and add:
-
-**Secrets:**
-- `AWS_AGENTS_ACCESS_KEY_ID` - The AccessKeyId from the IAM user created in Step 2.1
-- `AWS_AGENTS_SECRET_ACCESS_KEY` - The SecretAccessKey from the IAM user created in Step 2.1
-- `AWS_ACCESS_KEY_ID` - The access key to your AWS deployment account environment
-- `AWS_SECRET_ACCESS_KEY` - The secret access key to your AWS deployment account environment
-
-**Variables:**
-- `AWS_REGION` - Your AWS region (e.g., `eu-central-1`)
-- `AGENT_NAME` - Name for your agent runtime (e.g., `tutor-agent`)
-
-#### 2.3 Run the Configuration Workflow
-
-1. Go to **Actions** tab in your GitHub repository
-2. Select the **Configure Agent Runtime** workflow
-3. Click **Run workflow**
-4. Wait for completion (configures the agent runtime settings)
-
-#### 2.4 Run the Launch Workflow
-
-1. Select the **Launch Agent Runtime** workflow
-2. Click **Run workflow**
-3. Wait for completion (builds container, pushes to ECR, deploys to Bedrock AgentCore)
-
-The workflow will:
-- Build the agent Docker container
-- Push it to the ECR repository
-- Create/update the Bedrock AgentCore runtime
-- Update the SSM parameter `/sanora/agentcore/tutor_agent_runtime_arn` with the runtime ARN
-
-**Note:** The launch workflow also runs automatically on pushes to `main` branch when files in the `agents/` directory change.
-
-### Step 3: Configure API Keys in Secrets Manager
-
-Store your AI model API keys in AWS Secrets Manager:
-
-```bash
-# Set Gemini API key
-aws secretsmanager put-secret-value \
-  --secret-id GeminiApiKey \
-  --secret-string "your-gemini-api-key-here" \
-  --region $CDK_DEFAULT_REGION
-
-# Set OpenAI API key
-aws secretsmanager put-secret-value \
-  --secret-id OpenAIApiKey \
-  --secret-string "your-openai-api-key-here" \
-  --region $CDK_DEFAULT_REGION
-```
-
-Alternatively, use the AWS Console:
-1. Go to **AWS Secrets Manager**
-2. Find `GeminiApiKey` and `OpenAIApiKey`
-3. Click **Retrieve secret value** > **Edit**
-4. Paste your API keys and save
-
-### Step 4: Deploy the AgentMessagingStack
-
-Deploy the API Gateway, Lambda function, and Cognito authentication:
-
-```bash
-# From the deployment-stacks directory
-cdk deploy AgentMessagingStack
-```
-
-This creates:
-- Cognito User Pool for authentication
-- Lambda function (containerized) that invokes the AgentCore runtime
-- API Gateway with Cognito authorizer
-- SSM parameters with API endpoint URL
-
-### Step 5: Update Shared Resource Configuration
-
-Update the frontend repository details in the configuration file:
-
-```bash
-# Edit deployment-stacks/shared_resource_config.py
-```
-
-Modify these values to point to your forked repository:
-
-```python
-amplify_github_repo_owner: str = "YourGitHubUsername"
-amplify_github_repo_name: str = "sanora-frontend"  # or your fork name
-```
-
-### Step 6: Deploy the FrontendStack
-
-Deploy the Amplify application:
-
-```bash
-# Ensure GITHUB_TOKEN is still set in your environment
-echo $GITHUB_TOKEN  # Should display your token
-
-# From the deployment-stacks directory
-cdk deploy FrontendStack
-```
-
-This creates:
-- AWS Amplify application
-- Connects to your forked GitHub repository
-- Configures automatic deployments from the `main` branch
-- Sets up environment variables from SSM parameters
-
-### Step 7: Access Your Application
-
-#### 7.1 Get the Amplify App URL
-
-Retrieve your application URL:
-
-```bash
-# Get the Amplify app ID from the stack output or AWS Console
-aws amplify list-apps --region $CDK_DEFAULT_REGION
-
-# Get the domain for your app
-aws amplify get-app --app-id <your-app-id> --region $CDK_DEFAULT_REGION
-```
-
-Or via AWS Console:
-1. Go to **AWS Amplify** service
-2. Select your **SanoraFrontendApp**
-3. Find the URL under the **main** branch deployment
-
-#### 7.2 Update Cognito Callback URLs (Important!)
-
-Once you have the Amplify URL, update the Cognito User Pool Client callback URLs:
-
-```bash
-# Get your Amplify URL (e.g., https://main.d3x4mpl3.amplifyapp.com)
-AMPLIFY_URL="your-amplify-url-here"
-
-# Get the User Pool Client ID
-USER_POOL_CLIENT_ID=$(aws ssm get-parameter \
-  --name /sanora/cognito/user_pool_client_id \
-  --query Parameter.Value \
-  --output text \
-  --region $CDK_DEFAULT_REGION)
-
-USER_POOL_ID=$(aws ssm get-parameter \
-  --name /sanora/cognito/user_pool_id \
-  --query Parameter.Value \
-  --output text \
-  --region $CDK_DEFAULT_REGION)
-
-# Update the callback URLs
-aws cognito-idp update-user-pool-client \
-  --user-pool-id $USER_POOL_ID \
-  --client-id $USER_POOL_CLIENT_ID \
-  --callback-urls "http://localhost:3000" "$AMPLIFY_URL" \
-  --logout-urls "http://localhost:3000" "$AMPLIFY_URL" \
-  --region $CDK_DEFAULT_REGION
-```
-
-Your Sanora application is now live! Visit the Amplify URL to start learning Finnish.
-
-## Local Development
-
-### Running the Lambda Function Locally
-
-For local development and testing of the API:
-
-```bash
-cd deployment-stacks/lambdas/server
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Set environment variables
-export TUTOR_AGENT_RUNTIME_ARN="your-agent-runtime-arn"
-export TUTOR_SESSION_TABLE_NAME="your-tutor-session-table"
-export AWS_REGION="eu-central-1"
-
-# Run with uvicorn
-uvicorn main:app --reload --port 8000
-
-# Server will start on http://localhost:8000
-```
-
-### API Endpoints
-
-All deployed API endpoints require a Cognito user-pool token. Session IDs are
-created by the API and are scoped to the authenticated Cognito user.
-
-#### Initialize a Daily Tutor Session
-
-```http
+## API reference
+
+Every endpoint except `/health` needs a Cognito user-pool token
+(`Authorization: Bearer <id token>`). Sessions belong to the user who created them,
+and a user cannot see another user's sessions.
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/v1/daily/select/calendar/{YYYY-MM}` | The month's stories and the caller's progress in each (`active` / `complete` / `inactive`, current state, `session_id`, grammar concepts) |
+| `POST` | `/api/v1/daily/chat/initialize` | Starts a session for a date's story and returns the first Tutor message and a `session_id` |
+| `POST` | `/api/v1/daily/chat/continue` | Reviews a learner message and returns `response_review` and a `message_id` |
+| `POST` | `/api/v1/daily/chat/advance` | Continues the story after the reviewed message and returns the next Tutor message |
+| `POST` | `/api/v1/daily/chat/clarify` | Answers a question about the review of one message (`message_id`) |
+| `GET` | `/api/v1/daily/chat/history?session_id=…` | Rebuilds a session's conversation |
+| `GET` | `/health` | Health check |
+
+### Starting a session
+
+```json
 POST /api/v1/daily/chat/initialize
+{ "date": "2026-11-14" }
 ```
 
-**Request body:**
+The response has a `session_id`, which every later request in the session needs.
+Each Tutor message (`TutorResponse`) has these fields:
 
-```json
-{
-  "date": "2026-11-14"
-}
-```
+| Field | Meaning |
+|---|---|
+| `message` | Finnish text with `[[gloss]]` annotations |
+| `message_en` | The English original |
+| `hints` | 3–5 `{finnish, english}` words |
+| `current_story_state` / `total_story_states` | Progress through the story |
+| `story_complete` | True once the ending has been shown |
+| `response_review` | The review of the learner's last message (null on the first message) |
 
-The response contains the initial Tutor response and a public `session_id`.
-Keep that ID and send it with each later request.
+### Learner turns: continue, then advance
 
-#### Learner Turns: Continue, Then Advance
+Each learner turn takes two requests, so that the client can show the review while
+the story continues:
 
-Each learner turn takes two requests, so the client can show feedback on the
-learner's Finnish while the story continues:
+1. `POST /continue` with `{"session_id": "...", "message": "Minä olen opiskelija"}`
+   reviews the message and returns only the review.
+2. `POST /advance` with `{"session_id": "..."}` continues the story and returns the
+   next Tutor message. It also repeats the turn's `response_review`.
 
-1. `POST /api/v1/daily/chat/continue` reviews the learner's message and
-   returns only the review.
-2. `POST /api/v1/daily/chat/advance` continues the story in response to that
-   message and returns the next Tutor message.
+Call `/advance` as soon as `/continue` returns. Each review contains:
 
-The client should call `/advance` as soon as `/continue` returns. The API
-verifies that the session belongs to the authenticated Cognito user before
-invoking AgentCore.
+- `result`: `correct`, `minor` or `incorrect`;
+- `feedback`;
+- `translation_en` (only when the message is correct);
+- `error_details`: the mistake, corrections and an explanation (only when it is not
+  correct).
 
-**Continue request body:**
-
-```json
-{
-  "session_id": "public-session-id",
-  "message": "Minä olen opiskelija"
-}
-```
-
-The continue response contains the `session_id` and `response_review`: the
-learner's result, English translation when correct, feedback, and correction
-details when needed.
-
-**Advance request body:**
-
-```json
-{
-  "session_id": "public-session-id"
-}
-```
-
-The advance response has the same Tutor fields as initialization plus the same
-`session_id`. It also repeats the turn's `response_review`.
-
-Both endpoints return `409 Conflict` when the request does not fit the current
-turn. The body's `detail.conflict` says which case it is:
+Both endpoints return `409 Conflict` when a request does not fit the current turn.
+The body's `detail.conflict` field says which case applies:
 
 | `conflict` | Returned by | Meaning |
 |---|---|---|
@@ -463,208 +268,302 @@ turn. The body's `detail.conflict` says which case it is:
 {"detail": {"conflict": "advance_in_progress", "message": "The story is still advancing; try again shortly"}}
 ```
 
-A message stays waiting for `/advance` until its story message has been
-produced, so a failed `/advance` does not lose the turn. To recover:
+A turn is not lost when a request fails, because the message waits for `/advance`
+until its story message has been produced. To recover:
 
-- If `/continue` fails or times out, call `/advance`. `nothing_to_advance`
-  means the message was never reviewed, so send it again with `/continue`.
-- If `/advance` fails, call `/advance` again. It resumes the turn from the step
-  that failed. On `advance_in_progress`, wait a few seconds and retry.
+- If `/continue` fails or times out, call `/advance`. A `nothing_to_advance`
+  conflict means the message was never reviewed, so send it to `/continue` again.
+- If `/advance` fails, call `/advance` again. It resumes the turn from the step that
+  failed. On `advance_in_progress`, wait a few seconds and retry.
 
-### Testing with Production API
+### Clarifying feedback
 
-To test the deployed API, you need a valid Cognito JWT token:
+```json
+POST /api/v1/daily/chat/clarify
+{ "session_id": "...", "message_id": "...", "question": "Why is it 'olen' here?" }
+```
+
+`message_id` comes from `/continue`, and `/history` also lists it. The endpoint
+returns `409` if that message has no stored review.
+
+### Testing the deployed API
 
 ```bash
-# Get your API Gateway URL
-API_URL=$(aws ssm get-parameter \
-  --name /sanora/apigw/messaging_service_url \
-  --query Parameter.Value \
-  --output text)
+API_URL=$(aws ssm get-parameter --name /sanora/apigw/messaging_service_url \
+  --query Parameter.Value --output text)
 
-# Use a valid Cognito JWT token
 curl -X POST ${API_URL}api/v1/daily/chat/initialize \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer your-cognito-jwt-token" \
-  -d '{
-    "date": "2026-11-14"
-  }'
+  -d '{"date": "2026-11-14"}'
 ```
 
-Use the returned `session_id` for the next request:
+When the server runs locally, interactive API docs are at `/docs` (Swagger UI) and
+`/redoc`.
+
+## AWS deployment guide
+
+### Prerequisites
+
+- An AWS account with Bedrock AgentCore available, and Bedrock model access for
+  Amazon Nova (Micro, 2 Lite), Claude Haiku 4.5 and OpenAI gpt-oss-20b. The stacks
+  are built for `eu-central-1`: several clients and the `eu.*` model IDs assume that
+  region.
+- The AWS CLI, configured with credentials.
+- Python 3.12+, Node.js 18+, and the AWS CDK CLI (`npm install -g aws-cdk`).
+- Docker with linux/arm64 build support (buildx or QEMU on x86 machines), because
+  CDK builds the AgentCore images for arm64.
+- A Google Gemini API key.
+- Optional: a LangSmith API key, for tracing the Tutor.
+- A fork of [sanora-frontend](https://github.com/Savidude/sanora-frontend), and a
+  GitHub personal access token (classic) with the `repo` and `admin:repo_hook`
+  scopes so that Amplify can connect to it. Export it before deploying, and never
+  commit it:
+
+  ```bash
+  export GITHUB_TOKEN="your-github-personal-access-token"
+  ```
+
+  The token is needed for every `cdk` command, not only for FrontendStack, because
+  the whole app is synthesized each time.
+
+### Step 1: Set the environment parameter
 
 ```bash
-curl -X POST ${API_URL}api/v1/daily/chat/continue \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer your-cognito-jwt-token" \
-  -d '{
-    "session_id": "public-session-id",
-    "message": "Minä olen opiskelija"
-  }'
-
-curl -X POST ${API_URL}api/v1/daily/chat/advance \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer your-cognito-jwt-token" \
-  -d '{
-    "session_id": "public-session-id"
-  }'
+aws ssm put-parameter \
+  --name "/sanora/env" \
+  --value "dev" \
+  --type "String" \
+  --description "Sanora deployment environment" \
+  --region $CDK_DEFAULT_REGION
 ```
 
-### Interactive API Documentation
+Use `dev`, `stg` or `prd`. The value is used in the stories bucket name and the
+LangSmith environment.
 
-Once the server is running, access the auto-generated API documentation:
+### Step 2: Deploy the AgentsStack
 
-- **Swagger UI**: http://localhost:8000/docs
-- **ReDoc**: http://localhost:8000/redoc
+```bash
+git clone https://github.com/Savidude/sanora.git
+cd sanora/deployment-stacks
 
-These provide interactive API exploration and testing capabilities.
+export ACCOUNT_ID="your-account-id"
+export CDK_DEFAULT_REGION="eu-central-1"
 
-## Configuration Reference
-
-### Environment Variables
-
-#### Deployment (CDK)
-
-| Variable | Description | Required |
-|----------|-------------|----------|
-| `AWS_ACCOUNT_ID` | Your AWS account ID | Yes |
-| `CDK_DEFAULT_REGION` | AWS region for deployment | Yes |
-| `GITHUB_TOKEN` | GitHub personal access token (for FrontendStack) | Yes |
-
-#### GitHub Actions (Agent Deployment)
-
-**Secrets:**
-- `AWS_ACCESS_KEY_ID` - AWS access key with AgentCore permissions
-- `AWS_SECRET_ACCESS_KEY` - AWS secret access key
-
-**Variables:**
-- `AWS_REGION` - Your AWS region
-- `AGENT_NAME` - Name for your agent runtime
-
-#### AWS Secrets Manager
-
-| Secret Name | Description |
-|-------------|-------------|
-| `GeminiApiKey` | Google Gemini API key for Teacher Agent |
-| `OpenAIApiKey` | OpenAI API key for Extractor Agent |
-
-#### Lambda Environment Variables (Auto-configured)
-
-| Variable | Description | Source |
-|----------|-------------|--------|
-| `TUTOR_AGENT_RUNTIME_ARN` | ARN of the deployed agent runtime | SSM Parameter |
-
-### Agent Configuration
-
-Agent configuration is managed in `agents/agent_config.json`:
-
-```json
-{
-  "teacher_agent": {
-    "prompt_path": "prompts/prompt_tutor_finnish.txt",
-    "model_type": "gemini",
-    "model_id": "gemini-2.5-flash",
-    "agent_type": "text"
-  },
-  "extractor_agent": {
-    "prompt_path": "prompts/prompt_agent_extractor.txt",
-    "model_type": "openai",
-    "model_id": "gpt-4o",
-    "agent_type": "text"
-  }
-}
+pip install -r requirements.txt
+cdk bootstrap aws://$ACCOUNT_ID/$CDK_DEFAULT_REGION   # first time only
+cdk deploy AgentsStack
 ```
 
-### SSM Parameters (Auto-created by Stacks)
+This deploy builds both agent images, pushes them to the CDK asset repository, and
+creates both AgentCore runtimes.
 
-| Parameter Path | Description | Created By |
-|----------------|-------------|------------|
-| `/sanora/iam/tutor_agent_execution_role_arn` | IAM role ARN for agent execution | AgentsStack |
-| `/sanora/agentcore/tutor_agent_runtime_arn` | AgentCore runtime ARN | AgentsStack |
-| `/sanora/s3/agent_artifacts_bucket_name` | S3 bucket name for artifacts | AgentsStack |
-| `/sanora/cognito/user_pool_id` | Cognito User Pool ID | AgentMessagingStack |
-| `/sanora/cognito/user_pool_client_id` | Cognito User Pool Client ID | AgentMessagingStack |
-| `/sanora/apigw/messaging_service_url` | API Gateway endpoint URL | AgentMessagingStack |
+### Step 3: Store the API keys
+
+The runtimes read the Gemini key from Secrets Manager when they start. The secret
+can hold either the plain key or JSON with a `GEMINI_API_KEY` or `api_key` field.
+
+```bash
+aws secretsmanager put-secret-value --secret-id GeminiApiKey \
+  --secret-string "your-gemini-api-key" --region $CDK_DEFAULT_REGION
+
+# Optional, for Tutor tracing
+aws secretsmanager put-secret-value --secret-id LangSmithApiKey \
+  --secret-string "your-langsmith-api-key" --region $CDK_DEFAULT_REGION
+```
+
+### Step 4: Deploy the AgentMessagingStack
+
+```bash
+cdk deploy AgentMessagingStack
+```
+
+This stack creates Cognito, the DynamoDB tables, the stories bucket, the messaging
+API and the scheduled story-designer Lambda. The first story appears after the next
+midnight (Helsinki time). To create one right away, invoke the Lambda by hand:
+
+```bash
+aws lambda invoke --function-name story-designer \
+  --cli-read-timeout 660 /dev/stdout
+```
+
+Generating a story takes a few minutes.
+
+### Step 5: Deploy the FrontendStack
+
+In [deployment-stacks/shared_resource_config.py](deployment-stacks/shared_resource_config.py),
+point the Amplify settings at your fork:
+
+```python
+amplify_github_repo_owner: str = "YourGitHubUsername"
+amplify_github_repo_name: str = "sanora-frontend"
+```
+
+Then deploy:
+
+```bash
+cdk deploy FrontendStack
+```
+
+### Step 6: Add the Amplify URL to Cognito
+
+Find the app URL under **AWS Amplify → SanoraFrontendApp → main**, then add it to
+the user pool client's callback and logout URLs:
+
+```bash
+AMPLIFY_URL="https://main.your-app-id.amplifyapp.com"
+USER_POOL_ID=$(aws ssm get-parameter --name /sanora/cognito/user_pool_id \
+  --query Parameter.Value --output text)
+USER_POOL_CLIENT_ID=$(aws ssm get-parameter --name /sanora/cognito/user_pool_client_id \
+  --query Parameter.Value --output text)
+
+aws cognito-idp update-user-pool-client \
+  --user-pool-id $USER_POOL_ID \
+  --client-id $USER_POOL_CLIENT_ID \
+  --callback-urls "http://localhost:3000" "$AMPLIFY_URL" \
+  --logout-urls "http://localhost:3000" "$AMPLIFY_URL"
+```
+
+### Continuous deployment
+
+[.github/workflows/deploy-cdk-stacks.yml](.github/workflows/deploy-cdk-stacks.yml)
+runs on every push to `main`, and can also be run by hand for one stack or all of
+them. It deploys only the stacks whose files changed, in the order
+AgentsStack → AgentMessagingStack → FrontendStack. It needs these settings in
+**Settings → Secrets and variables → Actions**:
+
+| Name | Kind | Value |
+|---|---|---|
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | Secret | Deployment credentials |
+| `AWS_ACCOUNT_ID` | Secret | Target account |
+| `FRONTEND_GITHUB_TOKEN` | Secret | The GitHub token used by Amplify |
+| `AWS_REGION` | Variable | For example `eu-central-1` |
+
+## Local development
+
+### Agents
+
+The agents are a [uv](https://docs.astral.sh/uv/) project. From `agents/`:
+
+```bash
+uv sync
+cp .env.example .env    # AWS credentials, GEMINI_API_KEY, optional LangSmith settings
+```
+
+To run both graphs in LangGraph Studio:
+
+```bash
+uv run --with "langgraph-cli[inmem]" langgraph dev
+```
+
+In `langgraph dev`, the Tutor graph runs without the DynamoDB checkpointer. Locally
+the agents read `GEMINI_API_KEY` directly. In AWS they get only
+`GEMINI_API_KEY_SECRET_ARN` and fetch the key themselves.
+
+To run the unit tests (no network needed):
+
+```bash
+uv pip install pytest
+.venv/bin/python -m pytest -q tutor/tests story_designer/tests
+```
+
+### Messaging API
+
+```bash
+cd deployment-stacks/lambdas/server
+pip install -r requirements.txt
+pip install -e ../../../packages/sanora-contracts   # if not already installed
+
+export TUTOR_AGENT_RUNTIME_ARN="..."
+export STORY_DESIGNER_TABLE_NAME="stories-table"
+export STORY_DESIGNER_BUCKET_NAME="sanora-stories-bucket-dev"
+export TUTOR_SESSION_TABLE_NAME="tutor-sessions-table"
+export CONVERSATION_HISTORY_TABLE_NAME="tutor-conversation-history-table"
+export GEMINI_API_KEY="..."            # or GEMINI_API_KEY_SECRET_NAME=GeminiApiKey
+
+uvicorn main:app --reload --port 8000
+```
+
+Locally, API Gateway does not add the Cognito claims, so authenticated endpoints
+return `401` unless the request carries an `aws.event` with
+`requestContext.authorizer.claims.sub`.
+
+### Querying stored stories
+
+[examples/story_retrieval/](examples/story_retrieval/) has scripts that list stories
+by date, or find stories in which given grammar concepts were identified.
+
+## Configuration reference
+
+### Agent runtime environment (set by AgentsStack)
+
+| Variable | Runtime | Meaning |
+|---|---|---|
+| `GEMINI_API_KEY_SECRET_ARN` | Both | Secret holding the Gemini key |
+| `WIND_DOWN_GRAMMAR_CONCEPT_THRESHOLD` | Story Designer | Start the ending when fewer than this many concepts are still uncovered (3) |
+| `WIND_DOWN_TURN_LIMIT` | Story Designer | Number of turns in the ending (5) |
+| `MAX_STORY_TURNS` | Story Designer | Maximum number of turns in a story (30) |
+| `TUTOR_CHECKPOINT_TABLE_NAME` | Tutor | DynamoDB table for LangGraph checkpoints |
+| `TUTOR_NUDGES_BEFORE_FORCE` | Tutor | Nudges before the expected action is forced (default 2) |
+| `LANGSMITH_*` | Tutor | Tracing settings; the API key comes from `LANGSMITH_API_KEY_SECRET_ARN` |
+
+### Secrets Manager
+
+| Secret | Used by |
+|---|---|
+| `GeminiApiKey` | Story Designer inspector; Tutor reviewer and translator; `/clarify` |
+| `LangSmithApiKey` | Tutor tracing (optional) |
+
+### SSM parameters
+
+| Path | Set by |
+|---|---|
+| `/sanora/env` | You (Step 1) |
+| `/sanora/agentcore/story_designer_agent_runtime_arn` | AgentsStack |
+| `/sanora/agentcore/tutor_agent_runtime_arn` | AgentsStack |
+| `/sanora/cognito/user_pool_id` | AgentMessagingStack |
+| `/sanora/cognito/user_pool_client_id` | AgentMessagingStack |
+| `/sanora/apigw/messaging_service_url` | AgentMessagingStack |
+
+Resource names are defined in
+[deployment-stacks/shared_resource_config.py](deployment-stacks/shared_resource_config.py).
 
 ## Troubleshooting
 
-### Common Issues
+- **No story for today (`404` from `/initialize`).** The daily run may not have
+  happened yet, or it failed. Check the `StoryDesignerErrorsAlarm` alarm and the
+  `story-designer` Lambda logs, then invoke the Lambda by hand. Failed runs are not
+  retried automatically, to avoid storing a duplicate story.
+- **The agent fails with "GEMINI_API_KEY environment variable is not set" or a
+  secret error.** Make sure `GeminiApiKey` has a value (Step 3).
+- **"CloudWatch Logs role ARN must be set".** Redeploy `AgentMessagingStack`. The
+  stack already orders the API Gateway account role before the stage.
+- **Cognito sign-in redirects fail.** Make sure the Amplify URL is in the client's
+  callback URLs (Step 6).
+- **`409` from `/continue` or `/advance`.** See
+  [Learner turns](#learner-turns-continue-then-advance) for how to recover.
 
-#### "CloudWatch Logs role ARN must be set"
-This error occurs if API Gateway deployment happens before the CloudWatch Logs role is configured. The CDK stack handles this automatically with dependencies, but if you encounter this:
-
-```bash
-# Redeploy the AgentMessagingStack
-cdk deploy AgentMessagingStack --require-approval never
-```
-
-#### Agent Runtime Not Found
-If the Lambda function can't find the agent runtime:
-
-1. Verify the agent was deployed successfully via GitHub Actions
-2. Check the SSM parameter:
-```bash
-aws ssm get-parameter --name /sanora/agentcore/tutor_agent_runtime_arn
-```
-3. If it shows "PENDING_DEPLOYMENT", run the GitHub Actions workflows again
-
-#### Cognito Authentication Failures
-Ensure callback URLs are updated:
+## Cleanup
 
 ```bash
-# Verify current callback URLs
-aws cognito-idp describe-user-pool-client \
-  --user-pool-id <your-pool-id> \
-  --client-id <your-client-id>
-```
-
-#### API Keys Not Working
-Verify secrets are set correctly:
-
-```bash
-aws secretsmanager get-secret-value --secret-id GeminiApiKey
-aws secretsmanager get-secret-value --secret-id OpenAIApiKey
-```
-
-### Stack Deployment Order
-
-The stacks must be deployed in this order due to dependencies:
-1. **AgentsStack** (creates base resources)
-2. **GitHub Actions workflows** (deploys agent runtime, updates SSM)
-3. **AgentMessagingStack** (depends on agent runtime ARN)
-4. **FrontendStack** (depends on Cognito and API Gateway URLs)
-
-### Cleanup
-
-To remove all resources:
-
-```bash
-# Delete stacks in reverse order
 cdk destroy FrontendStack
 cdk destroy AgentMessagingStack
 cdk destroy AgentsStack
-
-# Manually delete the ECR repository if needed (retained by default)
-aws ecr delete-repository \
-  --repository-name bedrock-agentcore-tutor-agent \
-  --force
 ```
 
-## Cost Considerations
+`cdk destroy` keeps the DynamoDB tables (stories, sessions, history and checkpoints).
+It can only delete the stories bucket when the bucket is empty. Delete the tables
+and empty the bucket by hand if you want everything removed.
 
-Running Sanora on AWS incurs the following approximate costs (as of December 2025):
+## Costs
 
-- **AWS Amplify**: Free tier includes 1,000 build minutes/month, then $0.01/build minute
-- **API Gateway**: $3.50/million requests (first 333M requests)
-- **Lambda**: Free tier includes 1M requests/month, then $0.20/1M requests
-- **Cognito**: Free tier includes 50,000 MAUs, then $0.0055/MAU
-- **Bedrock AgentCore**: Based on compute time and invocations
-- **ECR**: $0.10/GB-month storage
-- **S3**: $0.023/GB-month (Standard)
-- **Secrets Manager**: $0.40/secret/month
-- **SSM Parameters**: Free for standard parameters
+The main costs are model usage and AgentCore compute:
 
-**Estimated monthly cost for light usage (< 10,000 conversations):** $5-15 USD
+- one story per day, generated with many Bedrock calls and Gemini calls;
+- several model calls per learner turn.
+
+API Gateway, Lambda, DynamoDB (on-demand), S3, Cognito, Amplify, Secrets Manager
+and EventBridge Scheduler cost very little at low traffic.
 
 ## Contributing
 
@@ -679,12 +578,5 @@ Contributions are welcome! Please feel free to submit issues or pull requests.
 ## License
 
 This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Support
-
-For issues, questions, or suggestions:
-- Open an issue on GitHub
-- Check existing issues for solutions
-- Review the troubleshooting section above
 
 **Tervetuloa opiskelemaan suomea! (Welcome to learning Finnish!)** 🇫🇮
