@@ -44,3 +44,11 @@ class TurnConflictError(Exception):
         super().__init__(detail)
         self.conflict = conflict
         self.detail = detail
+
+
+class NarrationNotFoundError(Exception):
+    """Raised when a message is not a Tutor message in the caller's session."""
+
+
+class NarrationStoreError(Exception):
+    """Raised when narration status or audio cannot be read or written."""

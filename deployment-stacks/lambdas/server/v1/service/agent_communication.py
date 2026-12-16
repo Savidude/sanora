@@ -45,6 +45,8 @@ class DailySessionResult:
 
     session_id: str
     tutor_response: dict[str, Any]
+    # Identifies the stored Tutor message for `/audio`; None if it was not stored.
+    message_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -179,7 +181,7 @@ class AgentCommunicationService:
             user_sub=user_sub,
             session_id=session_id,
         )
-        self._record_history(
+        message_id = self._record_history(
             user_sub=user_sub,
             session_id=session_id,
             tutor_response=tutor_response,
@@ -188,6 +190,7 @@ class AgentCommunicationService:
         return DailySessionResult(
             session_id=session_id,
             tutor_response=tutor_response,
+            message_id=message_id,
         )
 
     def continue_daily(
@@ -303,7 +306,7 @@ class AgentCommunicationService:
             current_story_state=tutor_response["current_story_state"],
             story_complete=tutor_response["story_complete"],
         )
-        self._record_history(
+        message_id = self._record_history(
             user_sub=user_sub,
             session_id=session_id,
             tutor_response=tutor_response,
@@ -312,6 +315,7 @@ class AgentCommunicationService:
         return DailySessionResult(
             session_id=session_id,
             tutor_response=tutor_response,
+            message_id=message_id,
         )
 
     def _invoke_tutor_agent(
@@ -387,19 +391,21 @@ class AgentCommunicationService:
             )
             return None
 
-    def _record_history(self, **kwargs: Any) -> None:
-        """Store a conversation turn without failing the Tutor exchange.
+    def _record_history(self, **kwargs: Any) -> str | None:
+        """Store a conversation turn and return the Tutor message's ID.
 
         The Tutor runtime has already advanced by the time this runs, so a
-        history write failure is logged rather than surfaced to the caller.
+        history write failure is logged rather than surfaced to the caller,
+        and the message then has no ID.
         """
         try:
-            self.conversation_history.record_turn(**kwargs)
+            return self.conversation_history.record_turn(**kwargs)
         except ConversationHistoryError:
             logger.exception(
                 "Failed to record conversation history for session %s",
                 kwargs.get("session_id"),
             )
+            return None
 
 
 def agent_communication_service() -> AgentCommunicationService:

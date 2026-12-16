@@ -12,11 +12,24 @@ from typing import Any
 import boto3
 from boto3.dynamodb.conditions import Key
 from botocore.exceptions import ClientError
+from sanora_contracts import session_partition_key
 
 from exceptions import ConversationHistoryError
 
 USER_ROLE = "user"
 TUTOR_ROLE = "tutor"
+# Message items have sort keys starting with this. Other items in a session's
+# partition (such as narration status) use other prefixes.
+MESSAGE_SK_PREFIX = "MSG#"
+
+
+def history_partition_key(user_sub: str, session_id: str) -> str:
+    """Return the partition holding one learner's session.
+
+    The narration worker writes to the same partition, so the format lives in
+    `sanora_contracts`.
+    """
+    return session_partition_key(user_sub, session_id)
 
 
 class ConversationHistory:
@@ -42,7 +55,7 @@ class ConversationHistory:
 
     @staticmethod
     def _partition_key(user_sub: str, session_id: str) -> str:
-        return f"USER#{user_sub}#SESSION#{session_id}"
+        return history_partition_key(user_sub, session_id)
 
     def _item(
         self,
@@ -56,7 +69,7 @@ class ConversationHistory:
         created_at_text = created_at.isoformat()
         return {
             "PK": self._partition_key(user_sub, session_id),
-            "SK": f"MSG#{created_at_text}#{uuid.uuid4().hex}",
+            "SK": f"{MESSAGE_SK_PREFIX}{created_at_text}#{uuid.uuid4().hex}",
             "user_sub": user_sub,
             "session_id": session_id,
             "role": role,
@@ -73,12 +86,14 @@ class ConversationHistory:
         tutor_responded_at: datetime,
         user_message: str | None = None,
         user_sent_at: datetime | None = None,
-    ) -> None:
-        """Store one conversation turn.
+    ) -> str:
+        """Store one conversation turn and return the Tutor message's ID.
 
         The initialization turn has no user message, so only the Tutor
-        response is stored for it.
+        response is stored for it. The ID is how the learner asks for the
+        narration of that message.
         """
+        message_id = uuid.uuid4().hex
         items = []
         if user_message is not None:
             items.append(
@@ -98,9 +113,10 @@ class ConversationHistory:
                 created_at=tutor_responded_at,
                 # boto3 rejects floats, so round-trip through JSON as Decimals.
                 content={
+                    "message_id": message_id,
                     "tutor_response": json.loads(
                         json.dumps(tutor_response), parse_float=Decimal
-                    )
+                    ),
                 },
             )
         )
@@ -113,6 +129,7 @@ class ConversationHistory:
             raise ConversationHistoryError(
                 "Failed to record Tutor conversation history"
             ) from error
+        return message_id
 
     def record_user_message(
         self,
@@ -162,7 +179,7 @@ class ConversationHistory:
         query_kwargs: dict[str, Any] = {
             "KeyConditionExpression": (
                 Key("PK").eq(self._partition_key(user_sub, session_id))
-                & Key("SK").begins_with("MSG#")
+                & Key("SK").begins_with(MESSAGE_SK_PREFIX)
             ),
             "ScanIndexForward": True,
         }
