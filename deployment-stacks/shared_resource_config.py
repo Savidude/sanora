@@ -15,12 +15,14 @@ class SharedValues:
     congnito_user_pool_client_name: str = "sanora-user-pool-web-client"
 
     iam_messaging_function_role_name: str = "SanoraMessagingFunctionRole"
+    iam_narration_worker_role_name: str = "SanoraNarrationWorkerRole"
     iam_story_designer_function_role_name: str = "SanoraStoryDesignerFunctionRole"
     iam_tutor_agent_execution_role_name: str = "SanoraTutorAgentExecutionRole"
     iam_agentcore_cicd_user_policy_name: str = "SanoraAgentcoreCICDUserPolicy"
     iam_amplify_service_role_name: str = "SanoraAmplifyServiceRole"
 
     s3_stories_bucket_name: str = "sanora-stories-bucket"
+    s3_narration_audio_bucket_name: str = "sanora-narration-audio-bucket"
 
     dynamodb_story_table_name: str = "stories-table"
     dynamodb_tutor_checkpoint_table_name: str = "tutor-checkpoints-table"
@@ -28,9 +30,11 @@ class SharedValues:
     dynamodb_conversation_history_table_name: str = (
         "tutor-conversation-history-table"
     )
+    dynamodb_narration_table_name: str = "narration-table"
 
     lambda_messaging_function_name: str = "messaging-service"
     lambda_story_designer_function_name: str = "story-designer"
+    lambda_narration_worker_function_name: str = "narration-worker"
 
     apigw_messaging_name: str = "SanoraMessagingAPI"
     apigw_messaging__throttle_rate_limit: int = 1000

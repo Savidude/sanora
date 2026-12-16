@@ -1,12 +1,12 @@
 import json
 import os
-import re
 from functools import cache
 from pathlib import Path
 from typing import Literal
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
+from sanora_contracts import strip_glosses
 
 from ..models import Review, Translation
 from ..state import TutorState, story_state_to_dict
@@ -62,19 +62,6 @@ def _get_system_prompt() -> str:
     return prompt_path.read_text(encoding="utf-8")
 
 
-_WORD_GLOSS = re.compile(r"\[\[.*?\]\]")
-_PHRASE_GLOSS = re.compile(r"\s*\([^)]*\)")
-
-
-def _strip_glosses(text: str) -> str:
-    """Remove the English hints (`word[[gloss]]` and `(phrase)`) from a story message.
-
-    The reviewer only needs the Finnish the learner saw; the inline English
-    makes the input harder to read and invites extra reasoning.
-    """
-    return _PHRASE_GLOSS.sub("", _WORD_GLOSS.sub("", text))
-
-
 def _get_latest_turn_messages(state: TutorState) -> list[BaseMessage]:
     """Return the latest Finnish assistant message and the user's response to it."""
     try:
@@ -83,8 +70,10 @@ def _get_latest_turn_messages(state: TutorState) -> list[BaseMessage]:
         raise ValueError("Reviewer requires a latest human message") from error
 
     return [
+        # The reviewer only needs the Finnish the learner saw; the inline English
+        # makes the input harder to read and invites extra reasoning.
         (
-            AIMessage(content=_strip_glosses(message.content))
+            AIMessage(content=strip_glosses(message.content))
             if isinstance(message, AIMessage) and isinstance(message.content, str)
             else message
         )

@@ -61,6 +61,23 @@ class DailyTutorResponse(TutorResponse):
 
     session_id: str
     response_review: TutorResponseReview | None = None
+    # Identifies the message for `/audio`; None if it could not be stored.
+    message_id: str | None = None
+
+
+class DailyNarrationResponse(BaseModel):
+    """Where the audio of one Tutor message stands.
+
+    `ready` comes with a temporary link to the MP3, `pending` means it is
+    still being made (ask again shortly), and `unavailable` means it could
+    not be made.
+    """
+
+    session_id: str
+    message_id: str
+    status: Literal["ready", "pending", "unavailable"]
+    audio_url: str | None = None
+    expires_at: datetime | None = None
 
 
 class UserHistoryMessage(BaseModel):
@@ -77,6 +94,8 @@ class TutorHistoryMessage(BaseModel):
 
     role: Literal["tutor"]
     created_at: datetime
+    # Missing on messages stored before narration existed.
+    message_id: str | None = None
     tutor_response: TutorResponse
 
 

@@ -22,6 +22,15 @@ from constructs import Construct
 from shared_resource_config import SharedValues, SSMParameterPaths
 
 MESSAGING_TIMEOUT = Duration.seconds(100)
+# Making one scene's audio takes 15-20 seconds: a performance script, then one
+# Gemini TTS request (retried once), then MP3 encoding.
+NARRATION_WORKER_TIMEOUT = Duration.seconds(150)
+# Narration status and voices are kept for a week after their last write
+# (sanora_contracts.NARRATION_RETENTION); audio asked for later is made again.
+NARRATION_TABLE_TTL_ATTRIBUTE = "expires_at"
+# One day longer than the narration items, so a link handed out just before an
+# item expires still works.
+NARRATION_AUDIO_RETENTION = Duration.days(8)
 
 
 class AgentMessagingStack(Stack):
@@ -44,6 +53,13 @@ class AgentMessagingStack(Stack):
             shared_values
         )
         story_bucket = self._create_story_bucket(shared_values, ssm_paths)
+        narration_bucket = self._create_narration_audio_bucket(
+            shared_values, ssm_paths
+        )
+        narration_table = self._create_narration_table(shared_values)
+        narration_worker = self._create_narration_worker_resources(
+            shared_values, narration_table, narration_bucket
+        )
         messaging_function = self._create_messaging_function_resources(
             shared_values,
             ssm_paths,
@@ -51,6 +67,9 @@ class AgentMessagingStack(Stack):
             tutor_session_table,
             conversation_history_table,
             story_bucket,
+            narration_table,
+            narration_bucket,
+            narration_worker,
         )
         story_designer_function = self._create_story_designer_function_resources(
             shared_values, ssm_paths, story_designer_table, story_bucket
@@ -123,6 +142,9 @@ class AgentMessagingStack(Stack):
         tutor_session_table: dynamodb.Table,
         conversation_history_table: dynamodb.Table,
         story_bucket: s3.Bucket,
+        narration_table: dynamodb.Table,
+        narration_bucket: s3.Bucket,
+        narration_worker: _lambda.IFunction,
     ) -> _lambda.DockerImageFunction:
         """Create Lambda function for handling messaging."""
 
@@ -159,31 +181,11 @@ class AgentMessagingStack(Stack):
             shared_values.secret_manager_gemini_api_key_name,
         )
 
-        repository_root = Path(__file__).parents[2]
         messaging_function = _lambda.DockerImageFunction(
             self,
             shared_values.lambda_messaging_function_name,
             function_name=shared_values.lambda_messaging_function_name,
-            code=_lambda.DockerImageCode.from_image_asset(
-                str(repository_root),
-                file="deployment-stacks/lambdas/server/Dockerfile",
-                exclude=[
-                    ".git",
-                    ".github",
-                    "agents",
-                    "deployment-stacks/stack_agents",
-                    "deployment-stacks/stack_agent_messaging",
-                    "deployment-stacks/stack_frontend",
-                    "deployment-stacks/lambdas/story_designer",
-                    "deployment-stacks/app.py",
-                    "deployment-stacks/cdk.json",
-                    "deployment-stacks/cdk.context.json",
-                    "deployment-stacks/requirements*.txt",
-                    "deployment-stacks/shared_resource_config.py",
-                    "**/.cdk.staging",
-                    "**/cdk.out",
-                ],
-            ),
+            code=self._lambda_image_code("server"),
             role=role,
             memory_size=256,
             timeout=MESSAGING_TIMEOUT,
@@ -197,6 +199,12 @@ class AgentMessagingStack(Stack):
                 ),
                 "STORY_DESIGNER_BUCKET_NAME": story_bucket.bucket_name,
                 "GEMINI_API_KEY_SECRET_NAME": gemini_secret.secret_name,
+                "NARRATION_WORKER_FUNCTION_NAME": narration_worker.function_name,
+                "NARRATION_TABLE_NAME": narration_table.table_name,
+                "NARRATION_AUDIO_BUCKET_NAME": narration_bucket.bucket_name,
+                # Set to "false" to stop making audio in the background; audio
+                # is then made only when a learner presses play.
+                "NARRATION_PREFETCH": "true",
             },
         )
         gemini_secret.grant_read(messaging_function)
@@ -204,8 +212,165 @@ class AgentMessagingStack(Stack):
         tutor_session_table.grant_read_write_data(messaging_function)
         conversation_history_table.grant_read_write_data(messaging_function)
         story_bucket.grant_read(messaging_function)
+        narration_table.grant_read_write_data(messaging_function)
+        # Audio links are signed with the messaging function's credentials.
+        narration_bucket.grant_read(messaging_function)
+        narration_worker.grant_invoke(messaging_function)
 
         return messaging_function
+
+    def _lambda_image_code(self, lambda_directory: str) -> _lambda.DockerImageCode:
+        """The image built from `deployment-stacks/lambdas/<lambda_directory>/Dockerfile`.
+
+        The build context is the repository root, so the image can install
+        `packages/sanora-contracts`; everything the image does not use is left out.
+        """
+        repository_root = Path(__file__).parents[2]
+        other_lambdas = [
+            f"deployment-stacks/lambdas/{name}"
+            for name in ("server", "narration_worker", "story_designer")
+            if name != lambda_directory
+        ]
+        return _lambda.DockerImageCode.from_image_asset(
+            str(repository_root),
+            file=f"deployment-stacks/lambdas/{lambda_directory}/Dockerfile",
+            # The functions run on x86_64; build for it on any machine (e.g. an arm64 Mac).
+            platform=ecr_assets.Platform.LINUX_AMD64,
+            exclude=[
+                ".git",
+                ".github",
+                "agents",
+                "examples",
+                "deployment-stacks/stack_agents",
+                "deployment-stacks/stack_agent_messaging",
+                "deployment-stacks/stack_frontend",
+                *other_lambdas,
+                f"deployment-stacks/lambdas/{lambda_directory}/tests",
+                "deployment-stacks/app.py",
+                "deployment-stacks/cdk.json",
+                "deployment-stacks/cdk.context.json",
+                "deployment-stacks/requirements*.txt",
+                "deployment-stacks/shared_resource_config.py",
+                "**/.cdk.staging",
+                "**/cdk.out",
+            ],
+        )
+
+    def _create_narration_audio_bucket(
+        self, shared_values: SharedValues, ssm_paths: SSMParameterPaths
+    ) -> s3.Bucket:
+        """Create the private bucket for scene narration audio.
+
+        Learners download the audio through temporary links signed by the
+        messaging function, so nothing in it is public.
+        """
+        deploy_env = ssm.StringParameter.value_for_string_parameter(self, ssm_paths.env)
+        return s3.Bucket(
+            self,
+            shared_values.s3_narration_audio_bucket_name,
+            bucket_name=f"{shared_values.s3_narration_audio_bucket_name}-{deploy_env}",
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            enforce_ssl=True,
+            lifecycle_rules=[
+                s3.LifecycleRule(
+                    id="ExpireNarrationAudio",
+                    expiration=NARRATION_AUDIO_RETENTION,
+                )
+            ],
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+
+    def _create_narration_table(self, shared_values: SharedValues) -> dynamodb.Table:
+        """Create the table for each message's narration status and each session's voices.
+
+        PK: ``USER#<cognito sub>#SESSION#<session id>``
+        SK: ``NARRATION#<message id>`` or ``NARRATION_CAST``
+
+        Everything in it can be made again, so it has no backups and is
+        deleted with the stack. Items expire a week after their last write.
+        """
+        return dynamodb.Table(
+            self,
+            shared_values.dynamodb_narration_table_name,
+            table_name=shared_values.dynamodb_narration_table_name,
+            partition_key=dynamodb.Attribute(
+                name="PK", type=dynamodb.AttributeType.STRING
+            ),
+            sort_key=dynamodb.Attribute(name="SK", type=dynamodb.AttributeType.STRING),
+            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+            time_to_live_attribute=NARRATION_TABLE_TTL_ATTRIBUTE,
+            removal_policy=RemovalPolicy.DESTROY,
+        )
+
+    def _create_narration_worker_resources(
+        self,
+        shared_values: SharedValues,
+        narration_table: dynamodb.Table,
+        narration_bucket: s3.Bucket,
+    ) -> _lambda.DockerImageFunction:
+        """Create the function that makes a Tutor message's audio in the background.
+
+        The messaging function invokes it asynchronously after each new scene.
+        It does not retry by itself: a failure is recorded, and the next time
+        the learner asks for the audio it is started again (at most 3 attempts).
+        """
+        role = iam.Role(
+            self,
+            shared_values.iam_narration_worker_role_name,
+            assumed_by=iam.ServicePrincipal("lambda.amazonaws.com"),
+            role_name=shared_values.iam_narration_worker_role_name,
+        )
+        role.add_to_policy(
+            iam.PolicyStatement(
+                actions=[
+                    "logs:CreateLogGroup",
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents",
+                ],
+                resources=["*"],
+            )
+        )
+
+        gemini_secret = secretsmanager.Secret.from_secret_name_v2(
+            self,
+            "NarrationWorkerGeminiApiKeySecret",
+            shared_values.secret_manager_gemini_api_key_name,
+        )
+
+        worker = _lambda.DockerImageFunction(
+            self,
+            shared_values.lambda_narration_worker_function_name,
+            function_name=shared_values.lambda_narration_worker_function_name,
+            code=self._lambda_image_code("narration_worker"),
+            role=role,
+            memory_size=512,
+            timeout=NARRATION_WORKER_TIMEOUT,
+            architecture=_lambda.Architecture.X86_64,
+            retry_attempts=0,
+            max_event_age=Duration.minutes(15),
+            environment={
+                "NARRATION_TABLE_NAME": narration_table.table_name,
+                "NARRATION_AUDIO_BUCKET_NAME": narration_bucket.bucket_name,
+                "GEMINI_API_KEY_SECRET_NAME": gemini_secret.secret_name,
+            },
+        )
+        gemini_secret.grant_read(worker)
+        # Only narration items: the worker never sees the conversations.
+        narration_table.grant_read_write_data(worker)
+        narration_bucket.grant_put(worker)
+
+        cloudwatch.Alarm(
+            self,
+            "NarrationWorkerErrorsAlarm",
+            metric=worker.metric_errors(period=Duration.hours(1)),
+            threshold=5,
+            evaluation_periods=1,
+            comparison_operator=cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            treat_missing_data=cloudwatch.TreatMissingData.NOT_BREACHING,
+            alarm_description="Scene narration failed 5 or more times in an hour",
+        )
+        return worker
 
     def _create_story_bucket(
         self, shared_values: SharedValues, ssm_paths: SSMParameterPaths
@@ -548,6 +713,14 @@ class AgentMessagingStack(Stack):
 
         history_res = chat_res.add_resource("history")
         history_res.add_method(
+            "GET",
+            messaging_integration,
+            authorization_type=apigw.AuthorizationType.COGNITO,
+            authorizer=authorizer,
+        )
+
+        audio_res = chat_res.add_resource("audio")
+        audio_res.add_method(
             "GET",
             messaging_integration,
             authorization_type=apigw.AuthorizationType.COGNITO,
