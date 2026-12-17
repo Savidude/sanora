@@ -29,8 +29,19 @@ PEOPLE AND FACTS:
 - Each person only does what fits who they are. A hairdresser cuts hair; they do not drive a bus or sign official papers.
 - If the story needs someone with a job or skill that nobody above has, bring in a new person who has it, with a name.
 
+KEEP IT EASY TO FOLLOW:
+The readers are adults, but they are just starting to learn English. They know adult life, yet they can only follow what the words say directly. A story that needs careful thinking to understand is too hard for them, even when every sentence is simple.
+- Build the story on simple, concrete situations that anyone can picture: what people need, what they can see, and what is in the way right now.
+- Do not build the plot on ideas that need special knowledge or careful reasoning to understand, such as how a company, a law, a contract, or money works. If the opening mentions such a thing, keep it as a simple fact and make the story about the people and what they do.
+- Every person's reason must be easy to see. Let people say what they want, or show it plainly. Do not use secret plans, schemes, tricks, double meanings, or someone pretending in order to get something later.
+- Keep one problem open at a time. A problem that is solved stays solved; do not bring it back or undo it.
+- Each event should follow from the one before in one clear step. Keep time moving forward: no flashbacks and no "what if" situations.
+- Before you write, check: could a beginner say in one short sentence what the user's character wants and what is stopping them? If not, make the turn simpler.
+- When the story direction asks for a complication, choose the simplest version of it that the user can see or hear in the scene.
+- Simple does not mean small: every problem must still matter to the user's character and put the main goal from the opening scene at risk. Do not fill turns with chores or small tasks that change nothing.
+
 KEEP THE STORY FRESH:
-- Avoid the first, most obvious story idea. Choose details that fit this particular scene and its people.
+- Make the story fresh through details that fit this particular scene and its people, not through complicated plot ideas.
 - Do not keep returning to the same kind of twist. If the story already used an idea (for example, finding an object that opens something), choose a different kind of development next.
 - Most problems should be moved forward by people: what they say, choose, and do. Finding an object can help sometimes, but it should not be how every problem is solved.
 
