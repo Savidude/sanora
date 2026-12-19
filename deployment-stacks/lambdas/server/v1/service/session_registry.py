@@ -15,7 +15,7 @@ from exceptions import (
     SessionRegistryError,
 )
 
-SESSION_TTL = timedelta(days=7)
+SESSION_TTL = timedelta(days=90)
 PENDING_STATUS = "pending"
 ACTIVE_STATUS = "active"
 FAILED_STATUS = "failed"
@@ -173,15 +173,21 @@ class SessionRegistry:
         current_story_state: int,
         story_complete: bool,
     ) -> None:
-        """Update activity, story state, and completion status."""
+        """Update activity, story state, and completion status.
+
+        Completing the session removes `expires_at`, so it is kept for good.
+        """
         now = int(datetime.now(timezone.utc).timestamp())
+        update_expression = (
+            "SET #status = :status, last_seen_at = :last_seen, "
+            "current_story_state = :current_story_state"
+        )
+        if story_complete:
+            update_expression += " REMOVE expires_at"
         try:
             self.table.update_item(
                 Key=self._key(user_sub, session_id),
-                UpdateExpression=(
-                    "SET #status = :status, last_seen_at = :last_seen, "
-                    "current_story_state = :current_story_state"
-                ),
+                UpdateExpression=update_expression,
                 ConditionExpression=(
                     "#status = :active AND expires_at > :now"
                 ),
