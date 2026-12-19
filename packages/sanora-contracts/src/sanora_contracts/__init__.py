@@ -18,6 +18,7 @@ from .story_designer import (
     StoryTurnSummary,
 )
 from .tutor import (
+    TutorAnnotation,
     TutorCorrection,
     TutorErrorDetails,
     TutorHint,
@@ -37,6 +38,7 @@ __all__ = [
     "GrammarConceptProgress",
     "StoryDesignerResponse",
     "StoryTurnSummary",
+    "TutorAnnotation",
     "TutorCorrection",
     "TutorErrorDetails",
     "TutorHint",

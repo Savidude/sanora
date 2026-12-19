@@ -80,7 +80,7 @@ sent by the messaging Lambda as JSON:
 |---|---|
 | `user_sub`, `session_id` | The learner and the session. Together they name the DynamoDB partition and the S3 folder. |
 | `message_id` | The Tutor message, as `record_turn` stored it. |
-| `message` | The Finnish message as stored in the history, **glosses included**. The worker strips them itself. |
+| `message` | The Finnish message as stored in the history. It is plain Finnish, except on messages stored before annotations existed, which have the **glosses inline**. The worker strips those itself. |
 | `message_en` | The English original, if the Tutor produced one. It only helps the script model tell who speaks and how. It is never read aloud. |
 
 The model rejects unknown fields and empty IDs or messages. A bad event fails
@@ -95,13 +95,15 @@ as stale (see [Failures and retries](#failures-and-retries)).
 
 ### 1. Strip the glosses
 
-The Tutor's translator puts English hints inside the Finnish:
+The Tutor now stores plain Finnish and sends its English help separately, as
+`annotations`. Messages stored before that have the English inside the Finnish:
 `istuutuu[[sits down]](sits down)`.
 [`strip_glosses`](../../../packages/sanora-contracts/src/sanora_contracts/glosses.py)
-removes both kinds and collapses whitespace. This is the same function the
-Tutor's reviewer uses, so the narration says exactly the Finnish the learner
-reads. A message that is nothing but glosses leaves no text, and the worker
-fails it.
+removes both kinds and collapses whitespace, so the narration says exactly the
+Finnish the learner reads. On a plain message it only collapses whitespace,
+apart from removing any text in parentheses; the translator is told not to use
+parentheses. A message that is nothing but glosses leaves no text, and the
+worker fails it.
 
 ### 2. Load the session's cast
 

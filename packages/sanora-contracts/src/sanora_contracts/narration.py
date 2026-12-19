@@ -43,7 +43,8 @@ class NarrationRequest(BaseModel):
     user_sub: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
     message_id: str = Field(min_length=1)
-    # The Tutor's Finnish message, glosses included, as stored in the history.
+    # The Tutor's Finnish message as stored in the history: plain Finnish, or
+    # for messages stored before annotations existed, with glosses inline.
     message: str = Field(min_length=1)
     # The English original, which helps tell who speaks and in what mood.
     message_en: str | None = None

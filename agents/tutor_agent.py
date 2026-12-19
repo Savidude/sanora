@@ -86,10 +86,22 @@ _load_langsmith_api_key()
 def _tutor_response(response: dict) -> dict:
     """Return the story message produced by an `initialize` or `advance` run."""
     response_review = response.get("response_review")
+    # Missing when the session's latest message was written before annotations
+    # existed; its Finnish then has the glosses inline.
+    annotation = response.get("annotation")
     return TutorResponse(
         message=response["translation"].translation,
         message_en=response["messages_english"][-1].content,
-        hints=[hint.model_dump(mode="json") for hint in response["translation"].hints],
+        hints=(
+            [hint.model_dump(mode="json") for hint in annotation.hints]
+            if annotation is not None
+            else []
+        ),
+        annotations=(
+            [span.model_dump(mode="json") for span in annotation.spans]
+            if annotation is not None
+            else None
+        ),
         current_story_state=response["current_story_state"],
         total_story_states=len(response["story_states"]),
         story_complete=response["story_complete"],

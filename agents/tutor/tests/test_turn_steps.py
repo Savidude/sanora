@@ -1,5 +1,6 @@
 """Tests for splitting a learner turn into a review step and an advance step."""
 
+import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -11,12 +12,16 @@ from langgraph.checkpoint.serde import jsonplus
 import tutor_agent
 from tutor.graph import builder, checkpoint_serde
 from tutor.models import (
+    Annotation,
+    AnnotatorOutput,
     ErrorDetails,
     Expression,
     FallbackNudgeOutput,
     Review,
+    Span,
     StateEvaluatorOutput,
     Translation,
+    WordAnnotation,
 )
 from tutor.nodes import facilitator, language, state_evaluator
 from tutor.nodes.orchestration import direct_message
@@ -48,6 +53,15 @@ class TranslationFailed(Exception):
     """Stands in for a model call that fails, such as a truncated response."""
 
 
+def _annotate(messages) -> AnnotatorOutput:
+    """Gloss the first word of the Finnish message the annotator is given."""
+    first_word = json.loads(messages[-1].content)["finnish"].split()[0].strip("?")
+    return AnnotatorOutput(
+        annotations=[WordAnnotation(phrase=first_word, english="first word", kind="gloss")],
+        hints=HINTS,
+    )
+
+
 @pytest.fixture
 def translation_failures():
     """Number of upcoming translator calls that should fail."""
@@ -75,7 +89,7 @@ def agent(monkeypatch, translation_failures, review_failures, evaluator):
         if translation_failures[0]:
             translation_failures[0] -= 1
             raise TranslationFailed("Failed to parse Translation")
-        return Translation(translation=next(translations), hints=HINTS)
+        return Translation(translation=next(translations))
 
     def review(_):
         if review_failures[0]:
@@ -86,6 +100,7 @@ def agent(monkeypatch, translation_failures, review_failures, evaluator):
     gemini = {
         Review: _mock_llm(review),
         Translation: _mock_llm(translate),
+        AnnotatorOutput: _mock_llm(_annotate),
     }
     monkeypatch.setattr(language, "_structured_llm", lambda schema, level, model=None: gemini[schema])
     monkeypatch.setattr(
@@ -127,6 +142,10 @@ def test_advance_continues_the_story_after_the_review(agent):
 
     assert response["message"] == "Etsitkö naisen?"
     assert response["message_en"] == "Do you find the woman?"
+    assert response["annotations"] == [
+        {"start": 0, "end": 7, "english": "first word", "kind": "gloss"}
+    ]
+    assert response["hints"] == [hint.model_dump(mode="json") for hint in HINTS]
     assert response["current_story_state"] == 2
     assert response["response_review"] == REVIEW.model_dump(mode="json")
 
@@ -323,7 +342,8 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
     )
     gemini = {
         Review: _mock_llm(minor_review),
-        Translation: _mock_llm(Translation(translation="Avaatko kirjeen?", hints=HINTS)),
+        Translation: _mock_llm(Translation(translation="Avaatko kirjeen?")),
+        AnnotatorOutput: _mock_llm(_annotate),
     }
     monkeypatch.setattr(language, "_structured_llm", lambda schema, level, model=None: gemini[schema])
     nudge_failures = [1]
@@ -360,5 +380,7 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
     assert isinstance(values["response_review"], Review)
     assert isinstance(values["response_review"].error_details, ErrorDetails)
     assert isinstance(values["translation"], Translation)
-    assert all(isinstance(hint, Expression) for hint in values["translation"].hints)
+    assert isinstance(values["annotation"], Annotation)
+    assert all(isinstance(span, Span) for span in values["annotation"].spans)
+    assert all(isinstance(hint, Expression) for hint in values["annotation"].hints)
     assert values["current_story_state"] == 2

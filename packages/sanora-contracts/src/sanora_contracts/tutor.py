@@ -85,6 +85,28 @@ class TutorTurnConflict(BaseModel):
     detail: str
 
 
+class TutorAnnotation(BaseModel):
+    """The English for one Finnish word or short phrase of a Tutor message.
+
+    `start` and `end` index into `TutorResponse.message` (`end` is exclusive).
+    `english` is the word's meaning in this message. `kind` says how it is
+    shown: a `gloss` when the learner taps the word, `help` (for words that
+    are hard for a beginner) under the word straight away.
+    """
+
+    start: int = Field(ge=0)
+    end: int
+    english: str = Field(min_length=1)
+    kind: Literal["gloss", "help"]
+
+    @model_validator(mode="after")
+    def validate_range(self):
+        """Require a non-empty range."""
+        if self.end <= self.start:
+            raise ValueError("annotation end must be after its start")
+        return self
+
+
 class TutorResponse(BaseModel):
     """Response returned by the Tutor AgentCore runtime."""
 
@@ -95,3 +117,16 @@ class TutorResponse(BaseModel):
     total_story_states: int
     story_complete: bool
     response_review: TutorResponseReview | None = None
+    annotations: list[TutorAnnotation] | None = None
+
+    @model_validator(mode="after")
+    def validate_annotations(self):
+        """Require annotations to be ordered, separate and inside the message."""
+        previous_end = 0
+        for annotation in self.annotations or []:
+            if annotation.start < previous_end:
+                raise ValueError("annotations must be ordered and must not overlap")
+            if annotation.end > len(self.message):
+                raise ValueError("annotation ends past the end of the message")
+            previous_end = annotation.end
+        return self

@@ -8,7 +8,7 @@ from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
 
-from .models import State, FallbackContext, Review, Translation
+from .models import Annotation, State, FallbackContext, Review, Translation
 
 _STORY_STATES_PATH = Path(__file__).with_name("story_states.json")
 
@@ -53,6 +53,7 @@ class TutorState(TypedDict):
     messages_english: Annotated[list[BaseMessage], add_messages]
     response_review: Review
     translation: Translation
+    annotation: Annotation
     scenario: str
     # Narrator's closing text for the story, shown once the final story state is completed.
     ending: str

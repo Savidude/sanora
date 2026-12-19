@@ -8,17 +8,19 @@ from langgraph.graph import END, START, StateGraph
 from langgraph_checkpoint_aws import DynamoDBSaver
 
 from .models import (
+    Annotation,
     ErrorDetails,
     Expression,
     FallbackContext,
     ResponseResult,
     Review,
+    Span,
     State,
     Translation,
 )
 from .nodes.facilitator import facilitator, fallback_facilitator
 from .nodes.force_decision_gate import force_decision_gate
-from .nodes.language import reviewer, translator
+from .nodes.language import annotator, reviewer, translator
 from .nodes.orchestration import direct_message, story_ending
 from .nodes.state_evaluator import state_evaluator
 from .state import TutorState
@@ -28,6 +30,7 @@ builder = StateGraph(TutorState)
 builder.add_node("reviewer", reviewer)
 builder.add_node("facilitator", facilitator)
 builder.add_node("translator", translator)
+builder.add_node("annotator", annotator)
 builder.add_node("fallback_facilitator", fallback_facilitator)
 builder.add_node("force_decision_gate", force_decision_gate)
 builder.add_node("state_evaluator", state_evaluator)
@@ -44,7 +47,10 @@ builder.add_edge("reviewer", END)
 builder.add_edge("facilitator", "translator")
 builder.add_edge("fallback_facilitator", "translator")
 builder.add_edge("story_ending", "translator")
-builder.add_edge("translator", END)
+# The translation is checkpointed before it is annotated, so an advance that
+# stops in the annotator resumes there without translating again.
+builder.add_edge("translator", "annotator")
+builder.add_edge("annotator", END)
 
 _CHECKPOINT_TTL_SECONDS = 30 * 24 * 60 * 60
 
@@ -52,11 +58,13 @@ _CHECKPOINT_TTL_SECONDS = 30 * 24 * 60 * 60
 # allowlisted (or on its built-in safe list, which covers LangChain messages);
 # a type missing here comes back from a checkpoint as raw data.
 CHECKPOINT_TYPES = (
+    Annotation,
     ErrorDetails,
     Expression,
     FallbackContext,
     ResponseResult,
     Review,
+    Span,
     State,
     Translation,
 )

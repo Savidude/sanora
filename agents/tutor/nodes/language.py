@@ -1,5 +1,8 @@
 import json
+import logging
 import os
+import re
+from collections.abc import Sequence
 from functools import cache
 from pathlib import Path
 from typing import Literal
@@ -8,9 +11,18 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_google_genai import ChatGoogleGenerativeAI
 from sanora_contracts import strip_glosses
 
-from ..models import Review, Translation
+from ..models import (
+    Annotation,
+    AnnotatorOutput,
+    Review,
+    Span,
+    Translation,
+    WordAnnotation,
+)
 from ..state import TutorState, story_state_to_dict
 from .conversation import latest_turn
+
+logger = logging.getLogger(__name__)
 
 MODEL = "gemini-3.8-flash"
 # The translator is mostly mechanical, so it runs on the smaller, faster model.
@@ -20,10 +32,32 @@ TRANSLATOR_MODEL = "gemini-3.5-flash-lite"
 
 ThinkingLevel = Literal["minimal", "low", "medium", "high"]
 
+# The learner waits for both calls, so neither thinks for long: translating a
+# short, simple message is mechanical, and the annotator runs on the larger model.
+TRANSLATOR_THINKING: ThinkingLevel = "low"
+ANNOTATOR_THINKING: ThinkingLevel = "low"
+# Attempts at a usable annotation before the message is shown without one.
+ANNOTATOR_ATTEMPTS = 2
+
+# Words every A1 learner knows. They are shown without a gloss, unless the
+# annotator thought they needed help. Inflected forms still get a gloss.
+_UNGLOSSED_WORDS = frozenset(
+    {"minä", "sinä", "hän", "me", "te", "he", "ja", "on", "ei", "kyllä", "hei", "kiitos"}
+)
+
+# Quotes the model sometimes escapes in its JSON string values (`\"Lähde nyt.\"`).
+_ESCAPED_QUOTE = re.compile(r"\\([\"'])")
+
+_PROMPTS = Path(__file__).parent.parent / "prompts"
+
+
+def _prompt(name: str) -> str:
+    return (_PROMPTS / name).read_text(encoding="utf-8")
+
 
 @cache
 def _structured_llm(
-    schema: type[Review] | type[Translation],
+    schema: type[Review] | type[Translation] | type[AnnotatorOutput],
     thinking_level: ThinkingLevel,
     model: str = MODEL,
 ):
@@ -58,8 +92,7 @@ def _structured_llm(
 
 def _get_system_prompt() -> str:
     """Load the Finnish-language review prompt."""
-    prompt_path = Path(__file__).parent.parent / "prompts" / "reviewer.md"
-    return prompt_path.read_text(encoding="utf-8")
+    return _prompt("reviewer.md")
 
 
 def _get_latest_turn_messages(state: TutorState) -> list[BaseMessage]:
@@ -71,7 +104,9 @@ def _get_latest_turn_messages(state: TutorState) -> list[BaseMessage]:
 
     return [
         # The reviewer only needs the Finnish the learner saw; the inline English
-        # makes the input harder to read and invites extra reasoning.
+        # makes the input harder to read and invites extra reasoning. Messages are
+        # stored plain now, so this matters only for checkpoints saved before
+        # annotations existed, and can go once those have expired (30-day TTL).
         (
             AIMessage(content=strip_glosses(message.content))
             if isinstance(message, AIMessage) and isinstance(message.content, str)
@@ -128,7 +163,7 @@ def _get_hint_context(state: TutorState) -> str:
     try:
         story_state = story_state_to_dict(state["story_states"][current_story_state])
     except KeyError as error:
-        raise ValueError("Translator requires the current story state") from error
+        raise ValueError("Annotator requires the current story state") from error
 
     return (
         "AUTHORITATIVE CURRENT STORY CONTEXT FOR HINTS:\n"
@@ -145,9 +180,9 @@ def _get_hint_context(state: TutorState) -> str:
     )
 
 
-def translator(state: TutorState) -> dict:
-    """Translate the facilitator's latest English message into Finnish."""
-    latest_english_message = next(
+def _latest_english_message(state: TutorState, node: str) -> AIMessage:
+    """Return the facilitator's latest English story message."""
+    message = next(
         (
             message
             for message in reversed(state.get("messages_english", []))
@@ -155,26 +190,108 @@ def translator(state: TutorState) -> dict:
         ),
         None,
     )
-    if latest_english_message is None:
-        raise ValueError("Translator requires an English facilitator message")
+    if message is None:
+        raise ValueError(f"{node} requires an English facilitator message")
+    return message
 
-    hint_context = _get_hint_context(state)
 
-    prompt_path = Path(__file__).parent.parent / "prompts" / "translator.md"
-    system_prompt = prompt_path.read_text(encoding="utf-8")
-    llm = _structured_llm(Translation, "high", TRANSLATOR_MODEL)
+def translator(state: TutorState) -> dict:
+    """Translate the facilitator's latest English message into plain Finnish."""
+    english = _latest_english_message(state, "Translator")
+
+    llm = _structured_llm(Translation, TRANSLATOR_THINKING, TRANSLATOR_MODEL)
     translation = llm.invoke(
         [
-            SystemMessage(content=system_prompt),
-            SystemMessage(content=hint_context),
-            HumanMessage(content=latest_english_message.content),
+            SystemMessage(content=_prompt("translator.md")),
+            HumanMessage(content=english.content),
         ]
     )
 
-    print(translation.model_dump_json())
+    # The annotations index into this text, so it must be final before then.
+    finnish = _ESCAPED_QUOTE.sub(r"\1", translation.translation).strip()
     return {
-        "translation": translation,
-        "messages": [AIMessage(content=translation.translation)],
-        # The story message for the turn exists now, so the turn is complete.
+        "translation": Translation(translation=finnish),
+        "messages": [AIMessage(content=finnish)],
+    }
+
+
+class AnnotationMismatch(ValueError):
+    """An annotated word that is not in the Finnish message."""
+
+
+def resolve_spans(text: str, annotations: Sequence[WordAnnotation]) -> list[Span]:
+    """Place each annotated word or phrase in `text`, in order.
+
+    Each phrase is looked for as whole words after the previous one, so a word
+    that appears twice resolves to its next occurrence and `on` is not found
+    inside `onko`. Case and the spacing between a phrase's words are ignored,
+    but the span always covers the text as written. Very basic words are
+    dropped unless they are marked as help.
+
+    Raises `AnnotationMismatch` for a phrase that is not found.
+    """
+    spans: list[Span] = []
+    cursor = 0
+    for annotation in annotations:
+        words = annotation.phrase.split()
+        body = r"\s+".join(re.escape(word) for word in words)
+        pattern = re.compile(rf"(?<!\w){body}(?!\w)", re.IGNORECASE)
+        match = pattern.search(text, cursor) if words else None
+        if match is None:
+            raise AnnotationMismatch(
+                f"{annotation.phrase!r} is not in the message after position {cursor}"
+            )
+        cursor = match.end()
+
+        if annotation.kind == "gloss" and match[0].lower() in _UNGLOSSED_WORDS:
+            continue
+        spans.append(
+            Span(
+                start=match.start(),
+                end=match.end(),
+                english=annotation.english.strip(),
+                kind=annotation.kind,
+            )
+        )
+    return spans
+
+
+def annotator(state: TutorState) -> dict:
+    """Give the latest Finnish story message its glosses, inline help and hints.
+
+    If no usable annotation comes back, the message is shown plain rather than
+    holding up the story.
+    """
+    english = _latest_english_message(state, "Annotator")
+    finnish = state["translation"].translation
+    messages = [
+        SystemMessage(content=_prompt("annotator.md")),
+        SystemMessage(content=_get_hint_context(state)),
+        HumanMessage(
+            content=json.dumps(
+                {"english": english.content, "finnish": finnish}, ensure_ascii=False
+            )
+        ),
+    ]
+
+    llm = _structured_llm(AnnotatorOutput, ANNOTATOR_THINKING, MODEL)
+    annotation = Annotation(spans=[], hints=[])
+    for attempt in range(1, ANNOTATOR_ATTEMPTS + 1):
+        try:
+            output = llm.invoke(messages)
+            annotation = Annotation(
+                spans=resolve_spans(finnish, output.annotations), hints=output.hints
+            )
+            break
+        except Exception:
+            logger.warning(
+                "Annotator attempt %d of %d failed", attempt, ANNOTATOR_ATTEMPTS,
+                exc_info=True,
+            )
+    else:
+        logger.error("Annotator failed; the message is shown without glosses or hints")
+
+    return {
+        "annotation": annotation,
         "pending_advance": False,
     }

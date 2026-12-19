@@ -1,9 +1,11 @@
-"""The English hints the tutor puts inside its Finnish story messages.
+"""The English hints older tutor messages carry inside their Finnish.
 
-The tutor's translator follows each Finnish word with its English in `[[ ]]`
-and harder words also with a short translation in parentheses:
-`istuutuu[[sits down]](sits down) ja[[and]]`. Readers that need only the
-Finnish (the reviewer, the narration voice) strip both.
+The tutor now writes plain Finnish and sends its English help separately, as
+`TutorResponse.annotations`. Messages written before that follow each Finnish
+word with its English in `[[ ]]` and harder words also with a short
+translation in parentheses: `istuutuu[[sits down]](sits down) ja[[and]]`. Such
+messages stay in the conversation history, so readers that need only the
+Finnish (the reviewer, the narration voice) still strip both.
 """
 
 import re

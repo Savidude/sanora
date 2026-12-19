@@ -25,8 +25,8 @@ app hosted on AWS Amplify.
    progress in each: not started, in progress, or complete. It also shows the grammar
    concepts each story uses. Stories are filed by Helsinki calendar day.
 2. **Read the story in Finnish.** Each Tutor message is in simple Finnish. Each word
-   has an English gloss, written like `ojentaa[[hands]]`, and harder phrases also get
-   a short English note in parentheses. The full English text and 3–5 one-word hint
+   has an English gloss the learner can tap to see, and harder phrases also get a
+   short English note shown under them. The full English text and 3–5 one-word hint
    words come with every message.
 3. **Listen to the scene.** Every Tutor message can be played as spoken Finnish,
    with a narrator, a separate voice for each character and a tone that fits the
@@ -129,7 +129,7 @@ continue:  learner message ─► reviewer ─► (review returned)
 
 advance:   state_evaluator ─┬─► facilitator ────────────┐
                             ├─► force_decision_gate ─►  │
-                            │     fallback_facilitator ─┤─► translator ─► (Finnish message)
+                            │     fallback_facilitator ─┤─► translator ─► annotator ─► (Finnish message)
                             └─► story_ending ───────────┘
 ```
 
@@ -141,7 +141,8 @@ advance:   state_evaluator ─┬─► facilitator ─────────�
 | `force_decision_gate` | none (a fixed rule) | After `TUTOR_NUDGES_BEFORE_FORCE` nudges (default 2), completes the expected action for the learner so the story never gets stuck |
 | `fallback_facilitator` | Claude Haiku 4.5 | Writes a nudge, a small in-story obstacle that steers toward the expected action, or the narration when the action is forced |
 | `story_ending` | none | Shows the Story Designer's ending after the last decision |
-| `translator` | Gemini 3.5 Flash Lite | Translates the English narration into A1 Finnish with glosses and hint words |
+| `translator` | Gemini 3.5 Flash Lite | Translates the English narration into plain A1 Finnish |
+| `annotator` | Gemini 3.8 Flash | Gives each Finnish word, or a few words read together (`minulla on`, "I have"), its English in context, marks it as a gloss (shown on tap) or, for hard words, help (shown under the word), and picks 3–5 hint words. Code places each annotated word or phrase in the text as character offsets, so the Finnish itself is never rewritten. If no usable annotation comes back after two tries, the message is shown plain. |
 
 When LangSmith is configured, tracing for the Tutor is turned on.
 
@@ -282,9 +283,10 @@ Each Tutor message (`TutorResponse`) has these fields:
 
 | Field | Meaning |
 |---|---|
-| `message` | Finnish text with `[[gloss]]` annotations |
+| `message` | Plain Finnish text |
+| `annotations` | `{start, end, english, kind}` for words of `message`, in order and without overlaps. `message[start:end]` is the word and `english` its meaning in context. `kind` is `gloss` (shown when the word is tapped) or `help` (hard words only, shown under the word straight away); never both. Null on messages stored before annotations existed, whose `message` has the English inline instead (`sana[[word]](help)`). |
 | `message_en` | The English original |
-| `hints` | 3–5 `{finnish, english}` words |
+| `hints` | 3–5 `{finnish, english}` words (none if the annotator failed) |
 | `current_story_state` / `total_story_states` | Progress through the story |
 | `story_complete` | True once the ending has been shown |
 | `response_review` | The review of the learner's last message (null on the first message) |
@@ -364,7 +366,7 @@ been pending for more than 3 minutes, is started again when the audio is asked f
 
 How the audio is made ([deployment-stacks/lambdas/narration_worker/](deployment-stacks/lambdas/narration_worker/README.md)): the
 messaging Lambda claims the message and invokes the worker asynchronously with the
-message's text (`sanora_contracts.NarrationRequest`). The worker strips the glosses, Gemini
+message's text (`sanora_contracts.NarrationRequest`). The worker strips any inline glosses (older messages), Gemini
 Flash splits the scene into lines with a speaker and a mood for each, each new
 character gets a voice that is kept for the whole session, and
 `gemini-3.8-flash-lite-tts` reads every line in one request. The result is stored

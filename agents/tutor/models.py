@@ -125,9 +125,31 @@ class Review(BaseModel):
 
 
 class Translation(BaseModel):
-    """Output of the translator"""
+    """Output of the translator: the story message in plain Finnish."""
 
-    translation: str
+    translation: str = Field(min_length=1)
+
+
+# How a word's English is shown: a gloss when the learner taps the word, or
+# help under the word straight away, for words that are hard for a beginner.
+AnnotationKind = Literal["gloss", "help"]
+
+
+class WordAnnotation(BaseModel):
+    """The English the annotator gives a Finnish word, or words read together."""
+
+    # One word or a few neighbouring words, as they appear in the Finnish message.
+    phrase: str = Field(min_length=1)
+    # Its meaning in this message, such as "you read" for "luet" or "I have"
+    # for "minulla on".
+    english: str = Field(min_length=1)
+    kind: AnnotationKind
+
+
+class AnnotatorOutput(BaseModel):
+    """Output of the annotator"""
+
+    annotations: list[WordAnnotation]
     hints: list[Expression] = Field(min_length=3, max_length=5)
 
     @field_validator("hints")
@@ -137,3 +159,22 @@ class Translation(BaseModel):
         if any(len(hint.finnish.split()) != 1 for hint in value):
             raise ValueError("each Finnish hint must contain exactly one word")
         return value
+
+
+class Span(BaseModel):
+    """An annotation placed in the Finnish message: `message[start:end]`."""
+
+    start: int
+    end: int
+    english: str
+    kind: AnnotationKind
+
+
+class Annotation(BaseModel):
+    """The help shown with the latest story message.
+
+    Empty when the annotator failed, in which case the message is shown plain.
+    """
+
+    spans: list[Span]
+    hints: list[Expression]
