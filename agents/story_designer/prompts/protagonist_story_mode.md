@@ -1,2 +1,2 @@
-- Make choices that would take the story in an interesting direction.
+- Make choices that would take the story in an interesting direction. Choose what you do or say. Do not decide what other people do in reply.
 - Prefer talking to people and making decisions over searching for objects.
