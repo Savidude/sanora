@@ -10,6 +10,7 @@ from bedrock_agentcore.runtime import BedrockAgentCoreApp
 from langchain_core.messages import HumanMessage
 from sanora_contracts import TutorResponse, TutorReviewResponse, TutorTurnConflict
 from tutor.graph import graph
+from tutor.names import localize_story
 
 app = BedrockAgentCoreApp()
 
@@ -223,12 +224,21 @@ def invoke(payload: dict, context) -> dict:
         story_states = {
             int(turn): state for turn, state in payload["story_states"].items()
         }
+        # Give the story's people names common in the language being taught. Done
+        # before the graph runs because the story states are written only once.
+        story = localize_story(
+            scenario=payload["scenario"],
+            ending=payload.get("ending", ""),
+            story_states=story_states,
+            characters=payload.get("characters") or [],
+        )
         graph_input = {
-            "story_states": story_states,
+            "story_states": story.story_states,
             "current_story_state": 1,
             "story_complete": False,
-            "scenario": payload["scenario"],
-            "ending": payload.get("ending", ""),
+            "scenario": story.scenario,
+            "ending": story.ending,
+            "name_map": story.name_map,
             "fallback_context": None,
             "fallback_attempts": 0,
             "pending_advance": False,

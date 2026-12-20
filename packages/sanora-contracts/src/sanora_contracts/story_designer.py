@@ -26,3 +26,6 @@ class StoryDesignerResponse(BaseModel):
     ending: str = ""
     story_states: dict[int, StoryTurnSummary] = Field(default_factory=dict)
     grammar_progress: list[GrammarConceptProgress] = Field(default_factory=list)
+    # Names of the people in the story, not including the user ("you"). Tutors use them to
+    # swap the names for ones common in the language being taught. Empty for older stories.
+    characters: list[str] = Field(default_factory=list)

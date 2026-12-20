@@ -49,6 +49,15 @@ def _load_gemini_api_key() -> None:
 _load_gemini_api_key()
 
 
+def _character_names(story_facts) -> list[str]:
+    """Return the cast's names in order of appearance, without blanks or duplicates."""
+    if story_facts is None:
+        return []
+    return list(
+        dict.fromkeys(m.name.strip() for m in story_facts.cast if m.name.strip())
+    )
+
+
 @app.entrypoint
 def invoke(payload: dict) -> dict:
     """Invoke the story designer agent."""
@@ -71,6 +80,7 @@ def invoke(payload: dict) -> dict:
             if progress
             else []
         ),
+        characters=_character_names(result.get("story_facts")),
     )
     return response.model_dump(mode="json")
 

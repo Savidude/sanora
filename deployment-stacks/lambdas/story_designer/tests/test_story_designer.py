@@ -22,6 +22,7 @@ STORY = {
         {"grammar_concept_code": "PARTITIVE", "identified": True},
         {"grammar_concept_code": "GENITIVE", "identified": False},
     ],
+    "characters": ["Mia", "the bus driver"],
 }
 
 
@@ -134,6 +135,7 @@ def test_save_writes_states_story_and_concept_items():
     assert meta["SK"] == "META"
     assert meta["date_index_pk"] == "MONTH#2026-12"
     assert "grammar_progress" not in meta
+    assert meta["characters"] == ["Mia", "the bus driver"]
     assert identified["concept_index_pk"] == "IDENTIFIED#PARTITIVE"
     assert "concept_index_pk" not in not_identified
 

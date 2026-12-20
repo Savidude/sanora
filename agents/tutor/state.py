@@ -58,6 +58,8 @@ class TutorState(TypedDict):
     # Narrator's closing text for the story, shown once the final story state is completed.
     ending: str
     story_states: Annotated[dict[int, StoryStateValue], _assign_once]
+    # English name word -> the name that replaced it in this session's story (see names.py).
+    name_map: dict[str, str]
     current_story_state: int = 1
     story_complete: bool = False
     fallback_context: FallbackContext | None

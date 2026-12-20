@@ -31,6 +31,32 @@ class StateEvaluatorOutput(BaseModel):
     user_decision_match: bool
 
 
+class NameMapping(BaseModel):
+    """One word of a character's name and the name that replaces it."""
+
+    original: str = Field(
+        description="One word of a name exactly as the story spells it, e.g. 'Lisa' or 'Park'."
+    )
+    # Required, and asked before the new name, so the model decides this for every name.
+    also_english_word: bool = Field(
+        description=(
+            "True if the original is also an ordinary English word, such as Will, Grace, "
+            "May or Hope. Such names are never replaced."
+        )
+    )
+    localized: str = Field(
+        description="The single word that replaces it in the target language, e.g. 'Liisa'."
+    )
+
+
+class NameLocalizerOutput(BaseModel):
+    """Output of the name localizer: the name words to replace."""
+
+    names: list[NameMapping] = Field(
+        description="One entry per name word to replace. Leave out anything to keep as it is."
+    )
+
+
 class FallbackNudgeOutput(BaseModel):
     """Structured story text for a non-advancing fallback nudge."""
 

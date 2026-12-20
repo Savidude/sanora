@@ -83,7 +83,7 @@ class AgentCommunicationService:
         )
 
     def get_story_data(self, story: dict[str, Any]) -> dict[str, Any]:
-        """Return a story's scenario, ending and states loaded from S3."""
+        """Return a story's scenario, ending, characters and states loaded from S3."""
         story_object_path = story["story_object_path"]
         response = self.s3_client.get_object(
             Bucket=os.environ["STORY_DESIGNER_BUCKET_NAME"],
@@ -95,6 +95,8 @@ class AgentCommunicationService:
             "scenario": story["scenario"],
             "ending": str(story.get("ending", "")),
             "story_states": story_states,
+            # Missing on stories made before characters were stored.
+            "characters": [str(name) for name in story.get("characters", [])],
         }
 
     def get_daily_story(self, story_date: date) -> dict[str, Any] | None:

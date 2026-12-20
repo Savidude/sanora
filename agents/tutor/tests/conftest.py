@@ -7,6 +7,7 @@ import pytest
 # Import the graph without a DynamoDB checkpointer, as `langgraph dev` does.
 os.environ.setdefault("LANGSMITH_LANGGRAPH_API_VARIANT", "local_dev")
 
+from tutor import names
 from tutor.nodes import facilitator, language, state_evaluator
 
 _CACHED_LLM_BUILDERS = (
@@ -15,6 +16,7 @@ _CACHED_LLM_BUILDERS = (
     facilitator._nudge_llm,
     facilitator._forced_llm,
     language._structured_llm,
+    names._llm,
 )
 
 

@@ -17,12 +17,15 @@ from tutor.models import (
     ErrorDetails,
     Expression,
     FallbackNudgeOutput,
+    NameLocalizerOutput,
+    NameMapping,
     Review,
     Span,
     StateEvaluatorOutput,
     Translation,
     WordAnnotation,
 )
+from tutor import names
 from tutor.nodes import facilitator, language, state_evaluator
 from tutor.nodes.orchestration import direct_message
 
@@ -124,6 +127,36 @@ def _initialize(agent) -> dict:
             "ending": "",
         }
     )
+
+
+def test_initialize_renames_the_story_people(agent, monkeypatch):
+    localizer = MagicMock()
+    localizer.invoke.return_value = NameLocalizerOutput(
+        names=[NameMapping(original="Mia", also_english_word=False, localized="Aino")]
+    )
+    monkeypatch.setattr(names, "_llm", lambda: localizer)
+
+    agent(
+        {
+            "kind": "initialize",
+            "story_states": {
+                "1": {"event": "Mia hands you a letter.", "user_action": "Thank Mia"},
+                "2": {"event": "The letter names a woman.", "user_action": "Find her"},
+            },
+            "scenario": "Mia waits at a quiet train station.",
+            "ending": "Mia smiles.",
+            "characters": ["Mia"],
+        }
+    )
+
+    values = tutor_agent.graph.get_state({"configurable": {"thread_id": "test-session"}}).values
+    assert values["scenario"] == "Aino waits at a quiet train station."
+    assert values["ending"] == "Aino smiles."
+    assert values["story_states"][1] == {
+        "event": "Aino hands you a letter.",
+        "user_action": "Thank Aino",
+    }
+    assert values["name_map"] == {"Mia": "Aino"}
 
 
 def test_continue_returns_only_the_review(agent):
