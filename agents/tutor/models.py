@@ -62,7 +62,12 @@ class FallbackNudgeOutput(BaseModel):
 
     acknowledgement: str
     barrier: str
-    question: str
+    question: str = Field(
+        description=(
+            "One short question, at most 12 words, with one verb and no extra "
+            "clauses. Do not repeat the barrier."
+        )
+    )
 
 
 class FallbackForcedOutput(BaseModel):

@@ -57,7 +57,8 @@ Your message must:
 - Write exactly 2 sentences and no more. Use the first sentence to clearly
   narrate the essential setup and key event, including the source or location
   of any object needed to understand the question. Use the second sentence for
-  one clear question about the user's next action.
+  one short question about the user's next action, at most 12 words, with
+  one verb and no extra clauses.
 - Keep the response under 40 words.
 - Never use em dashes (—), en dashes (–), or hyphens as dashes, and avoid
   semicolons. Do not attach the question to the setup with a dash. Avoid:

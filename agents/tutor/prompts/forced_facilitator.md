@@ -40,7 +40,7 @@ and something heavy moves inside, so what do you do?"
 
 Never use em dashes (—), en dashes (–), or hyphens as dashes, and avoid
 semicolons, in either field. Use commas or "and" to join ideas, and keep the
-final question short.
+final question part short, such as "what do you do?" or "do you open it?"
 
 Together, the two fields must form exactly two sentences and no more than 60
 words.

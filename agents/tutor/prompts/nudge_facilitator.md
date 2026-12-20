@@ -30,13 +30,19 @@ Return three fields:
   Use one small immediate detail only. Do not introduce a named person,
   location, clue, major consequence, injury, or irreversible event. The
   barrier is only a nudge and must not change the trusted story state.
-- `question`: exactly one clear question in the second person. Use the barrier
-  to make the trusted `user_action` a natural next choice, referring to its
-  important object, place, or time without mechanically repeating the whole
-  instruction. Preserve important contrasts such as "rather than" or
-  "instead of." Leave the user room to perform the action, but do not hide
-  the expected action, offer unrelated alternatives, or complete the action
-  for them.
+- `question`: exactly one short question in the second person, at most 12
+  words, with one verb and no extra clauses. The barrier already explains why
+  the user's attempt is hard, so do not repeat or summarize it in the question.
+  Do not use "now that", "while", "since", "because", or "so" in the question.
+  Refer to the important object, place, or time of the trusted `user_action`
+  without mechanically repeating the whole instruction. Preserve important
+  contrasts such as "rather than" or "instead of" only if they fit in 12
+  words. Leave the user room to perform the action, but do not hide the
+  expected action, offer unrelated alternatives, or complete the action for
+  them.
+  Avoid: "Now that you have freed your foot, would you go back to filling the
+  tank while the coyote is still calm and busy with the trash?"
+  Prefer: "Do you go back to filling the tank?"
 
 Use the trusted `event` and `user_action` as the source of truth for the
 scene. For the `barrier` only, you may invent one small, plausible, immediate
