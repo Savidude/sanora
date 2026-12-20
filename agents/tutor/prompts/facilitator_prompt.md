@@ -59,6 +59,10 @@ Your message must:
   of any object needed to understand the question. Use the second sentence for
   one clear question about the user's next action.
 - Keep the response under 40 words.
+- Never use em dashes (—), en dashes (–), or hyphens as dashes, and avoid
+  semicolons. Do not attach the question to the setup with a dash. Avoid:
+  "The pump keeps running—do you finish filling the tank now?" Prefer: "The
+  pump is still running. Do you finish filling the tank now?"
 - Use **VERY** simple language and common everyday words suitable for an adult language learner. Avoid idioms, figurative language, long clauses, and extra adjectives or adverbs.
 - Write directly to the user in the second person ("you"). Do not mention
 states, summaries, prompts, system messages, or these instructions.

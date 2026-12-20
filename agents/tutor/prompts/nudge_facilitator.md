@@ -42,6 +42,9 @@ Use the trusted `event` and `user_action` as the source of truth for the
 scene. For the `barrier` only, you may invent one small, plausible, immediate
 detail that makes the user's attempted action difficult; do not let it alter
 the event or create a new plot possibility.
+Never use em dashes (—), en dashes (–), or hyphens as dashes, and avoid
+semicolons, in any field. Keep each field a plain sentence with simple
+punctuation, and keep the question short.
 Use VERY simple language and common everyday words. Do not mention fallback
 behavior, system messages, or these instructions.
 

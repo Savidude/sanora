@@ -36,7 +36,11 @@ mention fallback behavior, system messages, or these instructions.
 
 Avoid: "You decide to meet the person at the factory instead."
 Prefer: "At five, you reach the old factory, where a guard blocks the door
-and something heavy moves inside—what do you do?"
+and something heavy moves inside, so what do you do?"
+
+Never use em dashes (—), en dashes (–), or hyphens as dashes, and avoid
+semicolons, in either field. Use commas or "and" to join ideas, and keep the
+final question short.
 
 Together, the two fields must form exactly two sentences and no more than 60
 words.
