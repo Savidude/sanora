@@ -12,13 +12,14 @@ from .models import (
     ErrorDetails,
     Expression,
     FallbackContext,
+    NudgeDraft,
     ResponseResult,
     Review,
     Span,
     State,
     Translation,
 )
-from .nodes.facilitator import facilitator, fallback_facilitator
+from .nodes.facilitator import facilitator, fallback_facilitator, nudge_checker
 from .nodes.force_decision_gate import force_decision_gate
 from .nodes.language import annotator, reviewer, translator
 from .nodes.orchestration import direct_message, story_ending
@@ -32,6 +33,7 @@ builder.add_node("facilitator", facilitator)
 builder.add_node("translator", translator)
 builder.add_node("annotator", annotator)
 builder.add_node("fallback_facilitator", fallback_facilitator)
+builder.add_node("nudge_checker", nudge_checker)
 builder.add_node("force_decision_gate", force_decision_gate)
 builder.add_node("state_evaluator", state_evaluator)
 builder.add_node("story_ending", story_ending)
@@ -45,7 +47,6 @@ builder.add_conditional_edges(
 # The review is returned on its own; the story continues in a separate run.
 builder.add_edge("reviewer", END)
 builder.add_edge("facilitator", "translator")
-builder.add_edge("fallback_facilitator", "translator")
 builder.add_edge("story_ending", "translator")
 # The translation is checkpointed before it is annotated, so an advance that
 # stops in the annotator resumes there without translating again.
@@ -62,6 +63,7 @@ CHECKPOINT_TYPES = (
     ErrorDetails,
     Expression,
     FallbackContext,
+    NudgeDraft,
     ResponseResult,
     Review,
     Span,

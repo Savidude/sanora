@@ -17,6 +17,7 @@ from tutor.models import (
     ErrorDetails,
     Expression,
     FallbackNudgeOutput,
+    NudgeCheckOutput,
     NameLocalizerOutput,
     NameMapping,
     Review,
@@ -353,6 +354,45 @@ def test_direct_message_routes_each_turn_step(state, route):
     assert direct_message(state) == route
 
 
+def test_rejected_nudge_is_rewritten_before_the_learner_sees_it(
+    agent, evaluator, monkeypatch
+):
+    """A rejected draft stays out of the conversation, and a failed check resumes."""
+    writer = _mock_llm(None)
+    writer.invoke.side_effect = [
+        FallbackNudgeOutput(narration="It burns.", question="Open it?"),
+        FallbackNudgeOutput(narration="He coughs.", question="Open it?"),
+    ]
+    checker = _mock_llm(None)
+    checker.invoke.side_effect = [
+        NudgeCheckOutput(problem="Do not burn the letter.", is_valid=False),
+        TranslationFailed("Check failed"),
+        NudgeCheckOutput(problem="", is_valid=True),
+    ]
+    monkeypatch.setattr(facilitator, "_nudge_llm", lambda: writer)
+    monkeypatch.setattr(facilitator, "_nudge_checker_llm", lambda: checker)
+    evaluator.invoke.side_effect = lambda _: StateEvaluatorOutput(
+        user_decision_match=False
+    )
+
+    _initialize(agent)
+    agent({"kind": "continue", "message": "Menen kotiin."})
+    with pytest.raises(TranslationFailed):
+        agent({"kind": "advance"})
+    response = agent({"kind": "advance"})
+
+    assert response["message_en"] == "He coughs. Open it?"
+    assert response["current_story_state"] == 1
+    assert writer.invoke.call_count == 2  # the resumed run checked the saved draft
+    values = tutor_agent.graph.get_state(
+        {"configurable": {"thread_id": "test-session"}}
+    ).values
+    assert not any("burns" in m.content for m in values["messages_english"])
+    assert values["nudge_draft"] is None
+    assert values["fallback_context"] is None
+    assert values["fallback_attempts"] == 1
+
+
 def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
     """Every tutor type a session saves must be allowlisted to load back intact."""
     blocked = []
@@ -391,13 +431,14 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
             nudge_failures[0] -= 1
             raise TranslationFailed("Nudge failed")
         return FallbackNudgeOutput(
-            acknowledgement="You think about it.",
-            barrier="The letter is stuck.",
+            narration="You think about it, but the letter is still in your hand.",
             question="Do you open the letter?",
         )
 
     nudge = _mock_llm(write_nudge)
     monkeypatch.setattr(facilitator, "_nudge_llm", lambda: nudge)
+    checker = _mock_llm(NudgeCheckOutput(problem="", is_valid=True))
+    monkeypatch.setattr(facilitator, "_nudge_checker_llm", lambda: checker)
     decisions = iter([False, True])
     evaluator.invoke.side_effect = lambda _: StateEvaluatorOutput(
         user_decision_match=next(decisions)

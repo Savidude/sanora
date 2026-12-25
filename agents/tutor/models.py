@@ -7,6 +7,7 @@ class LlmModel(str, Enum):
     """Enum for supported LLM models"""
 
     OPENAI_GPT_OSS_20B = "openai.gpt-oss-20b-1:0"
+    OPENAI_GPT_OSS_120B = "openai.gpt-oss-120b-1:0"
     AMAZON_NOVA_2_LITE = "eu.amazon.nova-2-lite-v1:0"
     ANTHROPIC_CLAUDE_HAIKU_4_5 = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
 
@@ -60,14 +61,43 @@ class NameLocalizerOutput(BaseModel):
 class FallbackNudgeOutput(BaseModel):
     """Structured story text for a non-advancing fallback nudge."""
 
-    acknowledgement: str
-    barrier: str
+    narration: str = Field(
+        description=(
+            "One or two short sentences, at most 25 words in total, showing why "
+            "the user's idea does not work out in this scene."
+        )
+    )
     question: str = Field(
         description=(
             "One short question, at most 12 words, with one verb and no extra "
-            "clauses. Do not repeat the barrier."
+            "clauses. Do not repeat the narration."
         )
     )
+
+
+class NudgeDraft(BaseModel):
+    """A nudge that the learner has not seen, waiting for or rejected by the check."""
+
+    narration: str
+    question: str
+    attempt: int
+    # Why the check rejected this draft; empty until then.
+    problem: str = ""
+
+    @property
+    def text(self) -> str:
+        """Return the nudge as the learner would read it."""
+        return f"{self.narration} {self.question}".strip()
+
+
+class NudgeCheckOutput(BaseModel):
+    """Whether a nudge fits the rest of the story."""
+
+    # Comes before the verdict so the model names the problem before deciding.
+    problem: str = Field(
+        description="One short sentence naming the problem, or an empty string."
+    )
+    is_valid: bool
 
 
 class FallbackForcedOutput(BaseModel):

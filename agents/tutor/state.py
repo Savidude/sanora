@@ -8,7 +8,7 @@ from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
 from typing_extensions import TypedDict
 
-from .models import Annotation, State, FallbackContext, Review, Translation
+from .models import Annotation, FallbackContext, NudgeDraft, Review, State, Translation
 
 _STORY_STATES_PATH = Path(__file__).with_name("story_states.json")
 
@@ -64,6 +64,8 @@ class TutorState(TypedDict):
     story_complete: bool = False
     fallback_context: FallbackContext | None
     fallback_attempts: int
+    # Set only between writing a nudge and the check accepting it.
+    nudge_draft: NudgeDraft | None
     # True between the two steps of a learner turn: the reviewer has reviewed the
     # latest message, and the story has not yet advanced in response to it.
     pending_advance: bool

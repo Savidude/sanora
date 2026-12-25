@@ -14,6 +14,7 @@ _CACHED_LLM_BUILDERS = (
     state_evaluator._llm,
     facilitator._facilitator_llm,
     facilitator._nudge_llm,
+    facilitator._nudge_checker_llm,
     facilitator._forced_llm,
     language._structured_llm,
     names._llm,
