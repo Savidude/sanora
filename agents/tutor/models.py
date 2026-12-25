@@ -132,6 +132,16 @@ class Review(BaseModel):
     translation_en: str | None
     feedback: str | None = Field(min_length=1)
     error_details: ErrorDetails | None
+    message_en: str = Field(min_length=1)
+
+    @field_validator("message_en")
+    @classmethod
+    def validate_message_en(cls, value: str) -> str:
+        """Reject a blank English message."""
+        value = value.strip()
+        if not value:
+            raise ValueError("message_en must not be blank")
+        return value
 
     @model_validator(mode="after")
     def validate_result_consistency(self):

@@ -135,7 +135,7 @@ advance:   state_evaluator ─┬─► facilitator ─────────�
 
 | Node | Model | Job |
 |---|---|---|
-| `reviewer` | Gemini 3.8 Flash | Grades the learner's Finnish and gives corrections and explanations |
+| `reviewer` | Gemini 3.8 Flash | Grades the learner's Finnish and gives corrections and explanations. Also puts the learner's whole message into English, which the story continues from |
 | `state_evaluator` | Amazon Nova 2 Lite | Decides whether the learner chose the story's expected action |
 | `facilitator` | Claude Haiku 4.5 | Narrates the next event in English and asks for the next decision |
 | `force_decision_gate` | none (a fixed rule) | After `TUTOR_NUDGES_BEFORE_FORCE` nudges (default 2), completes the expected action for the learner so the story never gets stuck |

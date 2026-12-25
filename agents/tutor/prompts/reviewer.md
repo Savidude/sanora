@@ -57,8 +57,8 @@ Return a value for every field in the required structure.
 
 ### When the result is `minor` or `incorrect`
 
-- `translation_en`: `null`. Only provide a translation when the result is
-  `correct`.
+- `translation_en`: `null`. Only fill this field when the result is
+  `correct`. The English of the whole message still goes in `message_en`.
 - `feedback`: A short, supportive summary in English. Do not repeat a long
   explanation here.
 - `error_details`: An object with all three fields:
@@ -77,6 +77,21 @@ Return a value for every field in the required structure.
   - `explanation`: Explain in simple English why the correction is needed.
     Mention the relevant grammar rule or difference in meaning, but do not
     use advanced linguistic terminology without explaining it.
+
+### For every result
+
+Decide the result and write the fields above first. `message_en` does not affect
+the grade: a message that is easy to translate can still be `incorrect`.
+
+- `message_en`: The learner's complete latest message in English, every
+  sentence from the first to the last, in the same order. Include the sentences
+  that have no mistakes, not only the corrected ones. The story continues from
+  this text, so nothing the learner said may be missing. Where the Finnish has
+  a mistake, give the meaning of your corrected Finnish. Preserve the person,
+  tense, and any order such as "first" or "then". Do not mention the mistakes,
+  add anything the learner did not say, or change their choice to fit the
+  story. If part of the message is not understandable, translate the parts that
+  are. If none of it is, repeat the message as the learner wrote it.
 
 Give only corrections that are supported by the learner's message and the
 conversation context. Preserve correct parts when writing each full-sentence
@@ -105,7 +120,9 @@ Return only one valid JSON object with these fields:
   - `corrections`: a list of one or more objects. Each object contains:
     - `finnish`: a corrected Finnish string; and
     - `english`: its direct English translation.
-  - `explanation`: a string in simple English.
+  - `explanation`: a string in simple English;
+- `message_en`: a string with the learner's whole message in English, for every
+  result.
 
 For `correct`, `feedback` must be an encouraging string and
 `translation_en` must contain the direct English translation of the original
@@ -113,23 +130,25 @@ Finnish message, and `error_details` must be `null`. For `minor` or
 `incorrect`, `translation_en` must be `null`, `feedback` must be a short
 supportive string, and `error_details` must be an object.
 
-Example of a valid response (do not copy it unless it matches the learner's
-actual message):
+Example of a valid response to "Herään aikaisin. Sitten minä mene koulu." Only
+the second sentence has a mistake, but `message_en` has both (do not copy it
+unless it matches the learner's actual message):
 
 {
   "result": "minor",
   "translation_en": null,
   "feedback": "Your meaning is clear. Check the verb and case endings.",
   "error_details": {
-    "user_mistake": "Minä mene koulu.",
+    "user_mistake": "Sitten minä mene koulu.",
     "corrections": [
       {
-        "finnish": "Minä menen kouluun.",
-        "english": "I go to school."
+        "finnish": "Sitten minä menen kouluun.",
+        "english": "Then I go to school."
       }
     ],
     "explanation": "With minä, the verb is menen. The destination needs the -uun ending: kouluun."
-  }
+  },
+  "message_en": "I wake up early. Then I go to school."
 }
 
 Example of a valid response when the learner's Finnish is correct:
@@ -138,9 +157,10 @@ Example of a valid response when the learner's Finnish is correct:
   "result": "correct",
   "translation_en": "I go to school.",
   "feedback": "Great! Your Finnish is clear and natural.",
-  "error_details": null
+  "error_details": null,
+  "message_en": "I go to school."
 }
 
-Use the exact lowercase result values shown above. Always include all three
+Use the exact lowercase result values shown above. Always include all five
 top-level fields. Do not add fields. Do not wrap the JSON object in a Markdown
 code fence or add analysis or text before or after it.
