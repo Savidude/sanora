@@ -36,6 +36,14 @@ ThinkingLevel = Literal["minimal", "low", "medium", "high"]
 # short, simple message is mechanical, and the annotator runs on the larger model.
 TRANSLATOR_THINKING: ThinkingLevel = "low"
 ANNOTATOR_THINKING: ThinkingLevel = "low"
+# Models tried in turn until one translates the whole message. The smaller model
+# sometimes translates only the closing question; the larger one is slower but
+# much less prone to it.
+TRANSLATOR_ATTEMPTS = (TRANSLATOR_MODEL, TRANSLATOR_MODEL, MODEL)
+# Finnish shorter than this share of the English is taken to have sentences
+# missing. In stored story messages, complete translations were at least 0.64 of
+# the English length and ones with sentences missing at most 0.32.
+MIN_TRANSLATION_RATIO = 0.6
 # Attempts at a usable annotation before the message is shown without one.
 ANNOTATOR_ATTEMPTS = 2
 
@@ -195,20 +203,43 @@ def _latest_english_message(state: TutorState, node: str) -> AIMessage:
     return message
 
 
+def _looks_incomplete(english: str, finnish: str) -> bool:
+    """Whether the Finnish is too short to cover the whole English message."""
+    return len(finnish) < MIN_TRANSLATION_RATIO * len(english.strip())
+
+
 def translator(state: TutorState) -> dict:
-    """Translate the facilitator's latest English message into plain Finnish."""
+    """Translate the facilitator's latest English message into plain Finnish.
+
+    A translation that looks incomplete is tried again. If every attempt does,
+    the longest one is used rather than holding up the story.
+    """
     english = _latest_english_message(state, "Translator")
 
-    llm = _structured_llm(Translation, TRANSLATOR_THINKING, TRANSLATOR_MODEL)
-    translation = llm.invoke(
-        [
-            SystemMessage(content=_prompt("translator.md")),
-            HumanMessage(content=english.content),
-        ]
-    )
+    messages = [
+        SystemMessage(content=_prompt("translator.md")),
+        # Sent as data, not as a bare message: the story speaks to "you" and ends
+        # in a question, and the model would often translate only that question.
+        HumanMessage(content=json.dumps({"english": english.content}, ensure_ascii=False)),
+    ]
 
     # The annotations index into this text, so it must be final before then.
-    finnish = _ESCAPED_QUOTE.sub(r"\1", translation.translation).strip()
+    finnish = ""
+    for attempt, model in enumerate(TRANSLATOR_ATTEMPTS, start=1):
+        llm = _structured_llm(Translation, TRANSLATOR_THINKING, model)
+        translation = llm.invoke(messages).translation
+        candidate = _ESCAPED_QUOTE.sub(r"\1", translation).strip()
+        finnish = max(finnish, candidate, key=len)
+        if not _looks_incomplete(english.content, candidate):
+            break
+        logger.warning(
+            "Translator attempt %d of %d (%s) looks incomplete: "
+            "%d Finnish characters for %d English",
+            attempt, len(TRANSLATOR_ATTEMPTS), model, len(candidate), len(english.content),
+        )
+    else:
+        logger.error("Translator kept returning short text; the longest one is shown")
+
     return {
         "translation": Translation(translation=finnish),
         "messages": [AIMessage(content=finnish)],
