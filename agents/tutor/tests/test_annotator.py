@@ -1,5 +1,6 @@
 """Tests for translating story messages and annotating the Finnish."""
 
+import json
 from unittest.mock import MagicMock
 
 import pytest
@@ -152,6 +153,8 @@ def test_raises_for_a_word_it_cannot_place(words):
 
 # --- translator ----------------------------------------------------------------
 
+COMPLETE = "Mies ojentaa sinulle kirjeen. Avaatko sen?"
+
 
 def _story_state(**overrides) -> dict:
     state = {
@@ -184,7 +187,9 @@ def test_translator_stores_plain_finnish_with_quotes_unescaped(monkeypatch):
     llm = _llm(Translation(translation=' Hän sanoo: \\"Lähde nyt.\\" '))
     _patch_gemini(monkeypatch, Translation, llm)
 
-    update = translator(_story_state())
+    update = translator(
+        _story_state(messages_english=[AIMessage(content='He says: "Leave now."')])
+    )
 
     assert update["translation"] == Translation(translation='Hän sanoo: "Lähde nyt."')
     assert update["messages"] == [AIMessage(content='Hän sanoo: "Lähde nyt."')]
@@ -192,15 +197,89 @@ def test_translator_stores_plain_finnish_with_quotes_unescaped(monkeypatch):
     assert "pending_advance" not in update
 
 
-def test_translator_is_given_only_the_english_message(monkeypatch):
-    llm = _llm(Translation(translation="Avaatko kirjeen?"))
+def test_translator_is_given_only_the_english_message_as_json(monkeypatch):
+    llm = _llm(Translation(translation=COMPLETE))
     _patch_gemini(monkeypatch, Translation, llm)
 
     translator(_story_state())
 
     (messages,) = llm.invoke.call_args.args
-    assert messages[-1] == HumanMessage(content="A man hands you a letter. Do you open it?")
+    assert isinstance(messages[-1], HumanMessage)
+    assert json.loads(messages[-1].content) == {
+        "english": "A man hands you a letter. Do you open it?"
+    }
     assert len(messages) == 2
+
+
+def _patch_translators(monkeypatch, *translations) -> list[str]:
+    """Return each translation in turn, and record the model asked for each."""
+    models = []
+    llm = _llm(*(Translation(translation=text) for text in translations))
+
+    def build(schema, level, model=None):
+        assert schema is Translation
+        models.append(model)
+        return llm
+
+    monkeypatch.setattr(language, "_structured_llm", build)
+    return models
+
+
+def test_translator_accepts_a_complete_translation_first_time(monkeypatch):
+    models = _patch_translators(monkeypatch, COMPLETE)
+
+    assert translator(_story_state())["translation"].translation == COMPLETE
+    assert models == [language.TRANSLATOR_MODEL]
+
+
+def test_translator_retries_when_only_the_question_is_translated(monkeypatch):
+    models = _patch_translators(monkeypatch, "Avaatko sen?", COMPLETE)
+
+    update = translator(_story_state())
+
+    assert update["translation"].translation == COMPLETE
+    assert update["messages"] == [AIMessage(content=COMPLETE)]
+    assert models == [language.TRANSLATOR_MODEL] * 2
+
+
+def test_translator_falls_back_to_the_larger_model(monkeypatch):
+    models = _patch_translators(monkeypatch, "Avaatko sen?", "...", COMPLETE)
+
+    assert translator(_story_state())["translation"].translation == COMPLETE
+    assert models == [language.TRANSLATOR_MODEL, language.TRANSLATOR_MODEL, language.MODEL]
+
+
+def test_translator_uses_the_longest_translation_when_all_are_short(monkeypatch, caplog):
+    _patch_translators(monkeypatch, "...", "Avaatko sen?", "Avaatko?")
+
+    assert translator(_story_state())["translation"].translation == "Avaatko sen?"
+    assert "the longest one is shown" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("english", "finnish", "incomplete"),
+    [
+        # Stored on 2026-12-22: only the closing question was translated.
+        (
+            "You are thinking about whether Mika can reach the lanterns from where he "
+            "is. Mika is still up on the roof with you, and the lanterns are now down "
+            "in the back room below. Do you ask Mika if he will light the lanterns?",
+            "Sytytätkö sinä lyhdyt?",
+            True,
+        ),
+        # Complete, though Finnish needs fewer characters.
+        ("Do you find the woman?", "Etsitkö naisen?", False),
+        (
+            "You want to start climbing right away. The rope in your hands is still wet "
+            "and slippery from the rain. Would you wait for the rain to stop first?",
+            "Haluat aloittaa kiipeilyn heti. Köysi käsissäsi on vielä märkä ja liukas "
+            "sateesta. Odottaisitko, että sade lakkaa ensin?",
+            False,
+        ),
+    ],
+)
+def test_recognises_incomplete_translations(english, finnish, incomplete):
+    assert language._looks_incomplete(english, finnish) is incomplete
 
 
 # --- annotator -----------------------------------------------------------------

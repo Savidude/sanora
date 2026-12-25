@@ -141,7 +141,7 @@ advance:   state_evaluator ─┬─► facilitator ─────────�
 | `force_decision_gate` | none (a fixed rule) | After `TUTOR_NUDGES_BEFORE_FORCE` nudges (default 2), completes the expected action for the learner so the story never gets stuck |
 | `fallback_facilitator` | Claude Haiku 4.5 | Writes a nudge, a small in-story obstacle that steers toward the expected action, or the narration when the action is forced |
 | `story_ending` | none | Shows the Story Designer's ending after the last decision |
-| `translator` | Gemini 3.5 Flash Lite | Translates the English narration into plain A1 Finnish |
+| `translator` | Gemini 3.5 Flash Lite | Translates the English narration into plain A1 Finnish. A translation too short to cover the whole message is tried again, the last time with Gemini 3.8 Flash |
 | `annotator` | Gemini 3.8 Flash | Gives each Finnish word, or a few words read together (`minulla on`, "I have"), its English in context, marks it as a gloss (shown on tap) or, for hard words, help (shown under the word), and picks 3–5 hint words. Code places each annotated word or phrase in the text as character offsets, so the Finnish itself is never rewritten. If no usable annotation comes back after two tries, the message is shown plain. |
 
 When LangSmith is configured, tracing for the Tutor is turned on.
