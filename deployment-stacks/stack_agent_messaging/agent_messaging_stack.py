@@ -3,6 +3,8 @@
 from pathlib import Path
 
 from aws_cdk import (
+    CfnCondition,
+    Fn,
     Stack,
     Duration,
     aws_cognito as cognito,
@@ -21,6 +23,8 @@ from aws_cdk import (
 from constructs import Construct
 from shared_resource_config import SharedValues, SSMParameterPaths
 
+# Value of the /sanora/env SSM parameter for the dev environment.
+DEV_ENVIRONMENT = "dev"
 MESSAGING_TIMEOUT = Duration.seconds(100)
 # Making one scene's audio takes 15-20 seconds: a performance script, then one
 # Gemini TTS request (retried once), then MP3 encoding.
@@ -74,7 +78,7 @@ class AgentMessagingStack(Stack):
         story_designer_function = self._create_story_designer_function_resources(
             shared_values, ssm_paths, story_designer_table, story_bucket
         )
-        self._create_story_designer_schedule(story_designer_function)
+        self._create_story_designer_schedule(story_designer_function, ssm_paths)
         self._create_messaging_api_resources(
             user_pool, messaging_function, shared_values, ssm_paths
         )
@@ -562,9 +566,29 @@ class AgentMessagingStack(Stack):
         return story_designer_function
 
     def _create_story_designer_schedule(
-        self, story_designer_function: _lambda.IFunction
+        self,
+        story_designer_function: _lambda.IFunction,
+        ssm_paths: SSMParameterPaths,
     ) -> None:
-        """Invoke the StoryDesigner function daily at midnight Helsinki time."""
+        """Invoke the StoryDesigner function daily at midnight Helsinki time.
+
+        The schedule is disabled in the dev environment, so no stories are
+        generated (and no model calls are paid for) there. It can still be
+        enabled by hand in the EventBridge Scheduler console for a test, but
+        the next deploy turns it off again.
+        """
+
+        # The environment name is only known to CloudFormation at deploy time,
+        # so the choice is a CloudFormation condition rather than Python `if`.
+        deploy_env = ssm.StringParameter.value_for_string_parameter(self, ssm_paths.env)
+        is_dev = CfnCondition(
+            self,
+            "IsDevEnvironment",
+            expression=Fn.condition_equals(deploy_env, DEV_ENVIRONMENT),
+        )
+        schedule_state = Fn.condition_if(
+            is_dev.logical_id, "DISABLED", "ENABLED"
+        ).to_string()
 
         scheduler_role = iam.Role(
             self,
@@ -577,6 +601,7 @@ class AgentMessagingStack(Stack):
             self,
             "StoryDesignerDailySchedule",
             description="Generate a new story every day at midnight Helsinki time",
+            state=schedule_state,
             schedule_expression="cron(0 0 * * ? *)",
             schedule_expression_timezone="Europe/Helsinki",
             flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(
