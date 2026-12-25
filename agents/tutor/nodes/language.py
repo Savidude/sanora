@@ -138,15 +138,9 @@ def reviewer(state: TutorState) -> dict:
     if not isinstance(latest_user_message, HumanMessage):
         raise ValueError("Reviewer did not receive a latest human message")
 
-    english_message = review.translation_en
-    if english_message is None:
-        if review.error_details is None or not review.error_details.corrections:
-            raise ValueError("Invalid review: missing correction details")
-        english_message = review.error_details.corrections[0].english
-
     return {
         "response_review": review,
-        "messages_english": [HumanMessage(content=english_message)],
+        "messages_english": [HumanMessage(content=review.message_en)],
         "pending_advance": True,
     }
 

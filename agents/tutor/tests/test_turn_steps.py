@@ -40,10 +40,14 @@ HINTS = [
 ]
 REVIEW = Review(
     result="correct",
+    message_en="I open the letter.",
     translation_en="I open the letter.",
     feedback="Great!",
     error_details=None,
 )
+
+# `message_en` is for the story only; the API returns the rest of the review.
+API_REVIEW = REVIEW.model_dump(mode="json", exclude={"message_en"})
 
 
 def _mock_llm(response) -> MagicMock:
@@ -164,7 +168,7 @@ def test_continue_returns_only_the_review(agent):
 
     response = agent({"kind": "continue", "message": "Avaan kirjeen."})
 
-    assert response == {"response_review": REVIEW.model_dump(mode="json")}
+    assert response == {"response_review": API_REVIEW}
 
 
 def test_advance_continues_the_story_after_the_review(agent):
@@ -180,7 +184,7 @@ def test_advance_continues_the_story_after_the_review(agent):
     ]
     assert response["hints"] == [hint.model_dump(mode="json") for hint in HINTS]
     assert response["current_story_state"] == 2
-    assert response["response_review"] == REVIEW.model_dump(mode="json")
+    assert response["response_review"] == API_REVIEW
 
 
 def test_continue_before_advancing_is_a_conflict(agent):
@@ -292,7 +296,7 @@ def test_advance_does_not_resume_a_failed_review(agent, review_failures):
 
     assert agent({"kind": "advance"})["conflict"] == "nothing_to_advance"
     assert agent({"kind": "continue", "message": "Avaan kirjeen."}) == {
-        "response_review": REVIEW.model_dump(mode="json")
+        "response_review": API_REVIEW
     }
 
 
@@ -365,6 +369,7 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
     )
     minor_review = Review(
         result="minor",
+        message_en="I open the letter.",
         translation_en=None,
         feedback="Almost!",
         error_details=ErrorDetails(
