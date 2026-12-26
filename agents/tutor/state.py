@@ -47,25 +47,55 @@ def _assign_once(
 
 
 class TutorState(TypedDict):
-    """State of the tutor agent."""
+    """State of the tutor agent.
+
+    Passed between the nodes of the tutor graph. Fields annotated with a reducer
+    (``messages``, ``messages_english``, ``story_states``) are merged by that
+    reducer rather than overwritten outright.
+
+    Attributes:
+        messages: The conversation in the target language. Appended to with
+            ``add_messages``.
+        messages_english: The English counterpart of ``messages``. Appended to
+            with ``add_messages``.
+        response_review: The reviewer's assessment of the latest learner message.
+        severity: How serious the mistakes in the latest reviewed message are, from
+            0 (correct) to 5 (meaning lost). ``None`` until the message is scored,
+            or if scoring failed. Not returned by the API.
+        translation: The translation produced for the latest message.
+        annotation: The annotation produced for the latest message.
+        scenario: The scenario the story is set in.
+        ending: The narrator's closing text for the story. Shown once the final
+            story state is completed.
+        story_states: Turn summaries keyed by story-state number. Assigned once per
+            session; later assignments are ignored (see ``_assign_once``).
+        name_map: Maps an English name word to the name that replaced it in this
+            session's story (see ``names.py``).
+        current_story_state: The number of the story state the learner is in.
+            Starts at 1.
+        story_complete: ``True`` once the final story state has been completed.
+        fallback_context: Context for the fallback path, or ``None`` when unused.
+        fallback_attempts: How many fallback attempts have been made.
+        nudge_draft: The draft nudge. Set only between writing a nudge and the check
+            accepting it; ``None`` otherwise.
+        pending_advance: ``True`` between the two steps of a learner turn. The
+            reviewer has reviewed the latest message, but the story has not yet
+            advanced in response to it.
+    """
 
     messages: Annotated[list[BaseMessage], add_messages]
     messages_english: Annotated[list[BaseMessage], add_messages]
     response_review: Review
+    severity: int | None
     translation: Translation
     annotation: Annotation
     scenario: str
-    # Narrator's closing text for the story, shown once the final story state is completed.
     ending: str
     story_states: Annotated[dict[int, StoryStateValue], _assign_once]
-    # English name word -> the name that replaced it in this session's story (see names.py).
     name_map: dict[str, str]
     current_story_state: int = 1
     story_complete: bool = False
     fallback_context: FallbackContext | None
     fallback_attempts: int
-    # Set only between writing a nudge and the check accepting it.
     nudge_draft: NudgeDraft | None
-    # True between the two steps of a learner turn: the reviewer has reviewed the
-    # latest message, and the story has not yet advanced in response to it.
     pending_advance: bool

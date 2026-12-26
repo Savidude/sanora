@@ -1,6 +1,5 @@
 """Contracts for the Tutor agent response."""
 
-from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -11,14 +10,6 @@ class TutorHint(BaseModel):
 
     finnish: str
     english: str
-
-
-class TutorResponseResult(StrEnum):
-    """Classification of the learner's Finnish response."""
-
-    CORRECT = "correct"
-    MINOR = "minor"
-    INCORRECT = "incorrect"
 
 
 class TutorCorrection(BaseModel):
@@ -38,7 +29,7 @@ class TutorCorrection(BaseModel):
 
 
 class TutorErrorDetails(BaseModel):
-    """Details explaining a minor or incorrect learner response."""
+    """Details explaining the mistakes in a learner response."""
 
     user_mistake: str = Field(min_length=1)
     corrections: list[TutorCorrection] = Field(min_length=1)
@@ -55,9 +46,11 @@ class TutorErrorDetails(BaseModel):
 
 
 class TutorResponseReview(BaseModel):
-    """Review of the learner's latest Finnish response."""
+    """Review of the learner's latest Finnish response.
 
-    result: TutorResponseResult
+    `error_details` is None when the response is correct.
+    """
+
     translation_en: str | None = None
     feedback: str = Field(min_length=1)
     error_details: TutorErrorDetails | None = None

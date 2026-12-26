@@ -32,8 +32,8 @@ app hosted on AWS Amplify.
    with a narrator, a separate voice for each character and a tone that fits the
    moment. It plays at 0.75× speed by default, with a toggle for normal speed.
 4. **Reply in Finnish.** The learner writes what they want to do next. Sanora first
-   returns a **review** of the reply: `correct`, `minor` or `incorrect`, with
-   feedback, corrections and an explanation. Then it **continues the story**.
+   returns a **review** of the reply: whether it is correct, with feedback,
+   corrections and an explanation. Then it **continues the story**.
 5. **Ask about the feedback.** The learner can ask a follow-up question about any
    review, such as "why is it *minulla* and not *minä*?", and gets an answer in
    English with Finnish examples.
@@ -129,8 +129,8 @@ continue:  learner message ─► reviewer ─► (review returned)
 
 advance:   state_evaluator ─┬─► facilitator ────────────┐
                             ├─► force_decision_gate ─►  │
-                            │     fallback_facilitator ─┤─► translator ─► annotator ─► (Finnish message)
-                            │       ▲ │ (nudges only)   │
+                            │     fallback_facilitator ─┤─► translator ─┬─► annotator ─► (Finnish message)
+                            │       ▲ │ (nudges only)   │               └─► severity ─► (kept in the state)
                             │       │ ▼                 │
                             │     nudge_checker ────────┤
                             └─► story_ending ───────────┘
@@ -138,7 +138,7 @@ advance:   state_evaluator ─┬─► facilitator ─────────�
 
 | Node | Model | Job |
 |---|---|---|
-| `reviewer` | Gemini 3.8 Flash | Grades the learner's Finnish and gives corrections and explanations. Also puts the learner's whole message into English, which the story continues from |
+| `reviewer` | Gemini 3.8 Flash | Checks the learner's Finnish and gives corrections and explanations. Also puts the learner's whole message into English, which the story continues from |
 | `state_evaluator` | Amazon Nova 2 Lite | Decides whether the learner chose the story's expected action |
 | `facilitator` | Claude Haiku 4.5 | Narrates the next event in English and asks for the next decision |
 | `force_decision_gate` | none (a fixed rule) | After `TUTOR_NUDGES_BEFORE_FORCE` nudges (default 2), completes the expected action for the learner so the story never gets stuck |
@@ -147,6 +147,7 @@ advance:   state_evaluator ─┬─► facilitator ─────────�
 | `story_ending` | none | Shows the Story Designer's ending after the last decision |
 | `translator` | Gemini 3.5 Flash Lite | Translates the English narration into plain A1 Finnish. A translation too short to cover the whole message is tried again, the last time with Gemini 3.8 Flash |
 | `annotator` | Gemini 3.8 Flash | Gives each Finnish word, or a few words read together (`minulla on`, "I have"), its English in context, marks it as a gloss (shown on tap) or, for hard words, help (shown under the word), and picks 3–5 hint words. Code places each annotated word or phrase in the text as character offsets, so the Finnish itself is never rewritten. If no usable annotation comes back after two tries, the message is shown plain. |
+| `severity` | Gemini 3.8 Flash | Scores how serious the mistakes in the learner's message are: 0 (correct), then 1 (a slip) to 5 (meaning lost), following the rubric in `prompts/severity.md`. Runs beside the annotator so that the story does not wait for it. The score stays in the graph state and is not returned by the API; it is null if scoring fails |
 
 When LangSmith is configured, tracing for the Tutor is turned on.
 
@@ -310,11 +311,10 @@ the story continues:
 
 Call `/advance` as soon as `/continue` returns. Each review contains:
 
-- `result`: `correct`, `minor` or `incorrect`;
 - `feedback`;
 - `translation_en` (only when the message is correct);
-- `error_details`: the mistake, corrections and an explanation (only when it is not
-  correct).
+- `error_details`: the mistake, corrections and an explanation. Null when the
+  message is correct.
 
 Both endpoints return `409 Conflict` when a request does not fit the current turn.
 The body's `detail.conflict` field says which case applies:
@@ -654,7 +654,7 @@ by date, or find stories in which given grammar concepts were identified.
 
 | Secret | Used by |
 |---|---|
-| `GeminiApiKey` | Story Designer inspector; Tutor reviewer and translator; `/clarify`; scene narration |
+| `GeminiApiKey` | Story Designer inspector; Tutor reviewer, translator, annotator and severity; `/clarify`; scene narration |
 | `LangSmithApiKey` | Tutor tracing (optional) |
 
 ### SSM parameters

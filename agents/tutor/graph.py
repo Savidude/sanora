@@ -13,7 +13,6 @@ from .models import (
     Expression,
     FallbackContext,
     NudgeDraft,
-    ResponseResult,
     Review,
     Span,
     State,
@@ -23,6 +22,7 @@ from .nodes.facilitator import facilitator, fallback_facilitator, nudge_checker
 from .nodes.force_decision_gate import force_decision_gate
 from .nodes.language import annotator, reviewer, translator
 from .nodes.orchestration import direct_message, story_ending
+from .nodes.severity import severity
 from .nodes.state_evaluator import state_evaluator
 from .state import TutorState
 
@@ -32,6 +32,7 @@ builder.add_node("reviewer", reviewer)
 builder.add_node("facilitator", facilitator)
 builder.add_node("translator", translator)
 builder.add_node("annotator", annotator)
+builder.add_node("severity", severity)
 builder.add_node("fallback_facilitator", fallback_facilitator)
 builder.add_node("nudge_checker", nudge_checker)
 builder.add_node("force_decision_gate", force_decision_gate)
@@ -52,6 +53,8 @@ builder.add_edge("story_ending", "translator")
 # stops in the annotator resumes there without translating again.
 builder.add_edge("translator", "annotator")
 builder.add_edge("annotator", END)
+builder.add_edge("translator", "severity")
+builder.add_edge("severity", END)
 
 _CHECKPOINT_TTL_SECONDS = 30 * 24 * 60 * 60
 
@@ -64,7 +67,6 @@ CHECKPOINT_TYPES = (
     Expression,
     FallbackContext,
     NudgeDraft,
-    ResponseResult,
     Review,
     Span,
     State,

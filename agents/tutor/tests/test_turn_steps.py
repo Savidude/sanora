@@ -21,13 +21,14 @@ from tutor.models import (
     NameLocalizerOutput,
     NameMapping,
     Review,
+    SeverityOutput,
     Span,
     StateEvaluatorOutput,
     Translation,
     WordAnnotation,
 )
 from tutor import names
-from tutor.nodes import facilitator, language, state_evaluator
+from tutor.nodes import facilitator, language, severity, state_evaluator
 from tutor.nodes.orchestration import direct_message
 
 STORY_STATES = {
@@ -40,7 +41,6 @@ HINTS = [
     Expression(finnish="mies", english="man"),
 ]
 REVIEW = Review(
-    result="correct",
     message_en="I open the letter.",
     translation_en="I open the letter.",
     feedback="Great!",
@@ -408,7 +408,6 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
         tutor_agent, "graph", builder.compile(checkpointer=InMemorySaver(serde=checkpoint_serde()))
     )
     minor_review = Review(
-        result="minor",
         message_en="I open the letter.",
         translation_en=None,
         feedback="Almost!",
@@ -444,6 +443,9 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
         user_decision_match=next(decisions)
     )
 
+    scorer = _mock_llm(SeverityOutput(reason="Clear.", severity=2))
+    monkeypatch.setattr(severity, "_severity_llm", lambda: scorer)
+
     _initialize(agent)
     agent({"kind": "continue", "message": "En tiedä."})
     # Mismatch: the nudge fails after the gate saved its FallbackContext, so the
@@ -463,3 +465,4 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
     assert all(isinstance(span, Span) for span in values["annotation"].spans)
     assert all(isinstance(hint, Expression) for hint in values["annotation"].hints)
     assert values["current_story_state"] == 2
+    assert values["severity"] == 2

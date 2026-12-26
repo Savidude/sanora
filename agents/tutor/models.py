@@ -1,5 +1,5 @@
 from typing import Literal
-from enum import Enum, StrEnum
+from enum import Enum
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -114,14 +114,6 @@ class FallbackContext(BaseModel):
     forced_action: str | None
 
 
-class ResponseResult(StrEnum):
-    """Result of the response"""
-
-    CORRECT = "correct"
-    MINOR = "minor"
-    INCORRECT = "incorrect"
-
-
 class Expression(BaseModel):
     """Word or phrase given to the user in Finnish and English"""
 
@@ -156,9 +148,12 @@ class ErrorDetails(BaseModel):
 
 
 class Review(BaseModel):
-    """Review of the user response"""
+    """Review of the user response.
 
-    result: ResponseResult
+    A correct response has a `translation_en`; one with mistakes has
+    `error_details` instead.
+    """
+
     translation_en: str | None
     feedback: str | None = Field(min_length=1)
     error_details: ErrorDetails | None
@@ -173,26 +168,35 @@ class Review(BaseModel):
             raise ValueError("message_en must not be blank")
         return value
 
+    @property
+    def is_correct(self) -> bool:
+        """Whether the reviewer found no mistakes."""
+        return self.error_details is None
+
     @model_validator(mode="after")
-    def validate_result_consistency(self):
-        """Require fields that correspond to the selected review result."""
+    def validate_consistency(self):
+        """Require the fields that go with a correct or a mistaken response."""
         if self.feedback is None or not self.feedback.strip():
             raise ValueError("feedback must not be blank")
 
-        if self.result == ResponseResult.CORRECT:
+        if self.is_correct:
             if self.translation_en is None or not self.translation_en.strip():
                 raise ValueError("correct reviews require a non-blank translation_en")
-            if self.error_details is not None:
-                raise ValueError("correct reviews cannot contain error_details")
             return self
 
         if self.translation_en is not None:
-            raise ValueError(
-                "minor and incorrect reviews cannot contain translation_en"
-            )
-        if self.error_details is None:
-            raise ValueError("minor and incorrect reviews require error_details")
+            raise ValueError("reviews with error_details cannot contain translation_en")
         return self
+
+
+class SeverityOutput(BaseModel):
+    """How serious the mistakes in the learner's message are."""
+
+    # Comes before the score so the model judges the message before deciding.
+    reason: str = Field(
+        description="One short sentence on what a reader would or would not understand."
+    )
+    severity: int = Field(ge=1, le=5)
 
 
 class Translation(BaseModel):
