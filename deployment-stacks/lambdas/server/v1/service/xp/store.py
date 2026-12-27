@@ -18,11 +18,26 @@ from v1.service.xp.rules import normalize_message, word_count
 TOTAL_SK = "TOTAL"
 AWARD_SK_PREFIX = "AWARD#"
 MESSAGE_SK_PREFIX = "MESSAGE#"
+READING_SK_PREFIX = "READING#"
 # The story waits for the award, so a slow table is given up on quickly.
 _CLIENT_CONFIG = Config(
     connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 2}
 )
 _CONDITION_FAILED = "ConditionalCheckFailed"
+# How often to work a reading out again when another request got in between.
+_READING_ATTEMPTS = 3
+_OVERTAKEN = {_CONDITION_FAILED, "TransactionConflict"}
+
+
+def _text_hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _cancellation_codes(error: ClientError) -> list[str | None]:
+    """Return why a transaction was cancelled: one code per item, in order."""
+    return [
+        reason.get("Code") for reason in error.response.get("CancellationReasons", [])
+    ]
 
 
 class XpStore:
@@ -34,6 +49,8 @@ class XpStore:
     - ``AWARD#<message id>``: what one sent message earned, so it is paid once.
     - ``MESSAGE#<story id>#<hash>``: a message text that has earned XP in a story,
       so sending it again there, or in a replay, earns nothing.
+    - ``READING#<story id>#<hash>``: the most XP that reading a scene aloud has
+      earned, so that reading it again earns only the improvement.
     """
 
     def __init__(self, table: Any | None = None):
@@ -74,7 +91,7 @@ class XpStore:
             return 0
 
         award_key = self._key(user_sub, f"{AWARD_SK_PREFIX}{message_id}")
-        text_hash = hashlib.sha256(normalize_message(message).encode()).hexdigest()
+        text_hash = _text_hash(normalize_message(message))
         created_at = datetime.now(timezone.utc).isoformat()
         try:
             self.table.meta.client.transact_write_items(
@@ -99,22 +116,12 @@ class XpStore:
                             "created_at": created_at,
                         }
                     ),
-                    {
-                        "Update": {
-                            "TableName": self.table.name,
-                            "Key": self._key(user_sub, TOTAL_SK),
-                            "UpdateExpression": "ADD xp :xp",
-                            "ExpressionAttributeValues": {":xp": xp},
-                        }
-                    },
+                    self._add_to_total(user_sub, xp),
                 ]
             )
         except ClientError as error:
             # One reason per item above, in the same order.
-            reasons = [
-                reason.get("Code")
-                for reason in error.response.get("CancellationReasons", [])
-            ]
+            reasons = _cancellation_codes(error)
             if reasons[:1] == [_CONDITION_FAILED]:
                 return self._read_xp(award_key)
             if reasons[1:2] == [_CONDITION_FAILED]:
@@ -124,9 +131,73 @@ class XpStore:
             raise XpStoreError("Failed to save the learner's XP") from error
         return xp
 
+    def award_reading(
+        self, *, user_sub: str, story_id: str, scene: str, xp: int
+    ) -> int:
+        """Save the XP for reading a scene aloud and return how much it added.
+
+        `scene` is the scene's text and `xp` what this reading is worth. Only
+        what it is worth above the best earlier reading of the same text in the
+        same story is added, so a scene never earns more than one perfect reading.
+        """
+        key = self._key(user_sub, f"{READING_SK_PREFIX}{story_id}#{_text_hash(scene)}")
+        for _ in range(_READING_ATTEMPTS):
+            paid = self._read_xp(key)
+            earned = xp - paid
+            if earned <= 0:
+                return 0
+            try:
+                self.table.meta.client.transact_write_items(
+                    TransactItems=[
+                        self._raise_reading(key, paid=paid, xp=xp),
+                        self._add_to_total(user_sub, earned),
+                    ]
+                )
+                return earned
+            except ClientError as error:
+                # Another request paid for this scene, or changed the total, in
+                # between: work out again what is left to pay.
+                if not _OVERTAKEN.intersection(_cancellation_codes(error)):
+                    raise XpStoreError("Failed to save the learner's XP") from error
+            except BotoCoreError as error:
+                raise XpStoreError("Failed to save the learner's XP") from error
+        raise XpStoreError("Failed to save the learner's XP: too many requests at once")
+
     def total(self, user_sub: str) -> int:
         """Return the learner's total XP, 0 if they have not earned any."""
         return self._read_xp(self._key(user_sub, TOTAL_SK))
+
+    def _raise_reading(
+        self, key: dict[str, str], *, paid: int, xp: int
+    ) -> dict[str, Any]:
+        """Set what a scene has earned, only if it is still `paid`."""
+        values: dict[str, Any] = {
+            ":xp": xp,
+            ":now": datetime.now(timezone.utc).isoformat(),
+        }
+        condition = "attribute_not_exists(PK)"
+        if paid:
+            condition = "xp = :paid"
+            values[":paid"] = paid
+        return {
+            "Update": {
+                "TableName": self.table.name,
+                "Key": key,
+                "UpdateExpression": "SET xp = :xp, updated_at = :now",
+                "ConditionExpression": condition,
+                "ExpressionAttributeValues": values,
+            }
+        }
+
+    def _add_to_total(self, user_sub: str, xp: int) -> dict[str, Any]:
+        return {
+            "Update": {
+                "TableName": self.table.name,
+                "Key": self._key(user_sub, TOTAL_SK),
+                "UpdateExpression": "ADD xp :xp",
+                "ExpressionAttributeValues": {":xp": xp},
+            }
+        }
 
     def _put_if_absent(self, item: dict[str, Any]) -> dict[str, Any]:
         return {

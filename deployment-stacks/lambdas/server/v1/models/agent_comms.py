@@ -45,6 +45,17 @@ class ClarifyDailyRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
 
 
+class ReadAloudDailyRequest(BaseModel):
+    """A scene the learner has read aloud to its end."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    session_id: str = Field(min_length=1)
+    message_id: str = Field(min_length=1)
+    # The words recognised, without those skipped. Limited to the scene's length.
+    words_read: int = Field(ge=0)
+
+
 class DailyClarificationResponse(BaseModel):
     """The Tutor's answer to a question about its feedback."""
 
@@ -113,6 +124,8 @@ class TutorHistoryMessage(BaseModel):
     # What the learner message before this one earned. Missing on the opening
     # message and on messages stored before XP existed.
     xp_earned: int | None = None
+    # What reading this message aloud has earned; None if it has earned nothing.
+    reading_xp: int | None = None
 
 
 HistoryMessage = Annotated[

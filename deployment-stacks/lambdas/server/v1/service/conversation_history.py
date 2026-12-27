@@ -194,6 +194,29 @@ class ConversationHistory:
         items = response.get("Items", [])
         return items[0] if items else None
 
+    def tutor_message(
+        self, *, user_sub: str, session_id: str, message_id: str
+    ) -> dict[str, Any] | None:
+        """Return the Tutor message with this ID in the caller's session, or None."""
+        for item in self.get_history(user_sub=user_sub, session_id=session_id):
+            if item.get("role") == TUTOR_ROLE and item.get("message_id") == message_id:
+                return item
+        return None
+
+    def add_reading_xp(self, message: dict[str, Any], xp: int) -> None:
+        """Add to what reading a stored Tutor message aloud has earned."""
+        try:
+            self.table.update_item(
+                Key={"PK": message["PK"], "SK": message["SK"]},
+                UpdateExpression="ADD reading_xp :xp",
+                ConditionExpression="attribute_exists(PK)",
+                ExpressionAttributeValues={":xp": xp},
+            )
+        except ClientError as error:
+            raise ConversationHistoryError(
+                "Failed to record the XP for reading aloud"
+            ) from error
+
     def get_history(
         self,
         *,

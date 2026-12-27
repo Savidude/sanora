@@ -30,12 +30,19 @@ class XpTotal(BaseModel):
 
 
 class XpAward(XpTotal):
-    """What one learner message earned, and the learner's total after it."""
+    """What a message or a reading earned, and the learner's total after it."""
 
     earned: int
 
     @computed_field
     @property
     def leveled_up(self) -> bool:
-        """Whether this message took the learner to a new level."""
+        """Whether this award took the learner to a new level."""
         return level_for(self.total) > level_for(self.total - self.earned)
+
+
+class ReadingAward(XpAward):
+    """What reading a scene aloud added, which is 0 unless it beat earlier readings."""
+
+    # Everything that reading this scene has earned in this session.
+    scene_xp: int

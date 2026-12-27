@@ -12,10 +12,12 @@ from exceptions import (
     NarrationNotFoundError,
     NarrationStoreError,
     NothingToClarifyError,
+    SceneNotFoundError,
     SessionNotFoundError,
     SessionRegistryError,
     StoryNotFoundError,
     TurnConflictError,
+    XpStoreError,
 )
 from v1.models.agent_comms import (
     AdvanceDailyRequest,
@@ -27,13 +29,16 @@ from v1.models.agent_comms import (
     DailyReviewResponse,
     DailyTutorResponse,
     InitializeDailyRequest,
+    ReadAloudDailyRequest,
 )
+from v1.models.xp import ReadingAward
 from v1.service.agent_communication import (
     AgentCommunicationService,
     DailySessionResult,
     agent_communication_service,
 )
 from v1.service.narration.service import NarrationService, narration_service
+from v1.service.read_aloud import ReadAloudService, read_aloud_service
 
 chat_router = APIRouter(prefix="/daily/chat", tags=["daily"])
 
@@ -184,6 +189,31 @@ async def clarify_daily(
         raise HTTPException(status_code=502, detail=str(error)) from error
 
     return DailyClarificationResponse(session_id=request.session_id, answer=answer)
+
+
+@chat_router.post("/read-aloud")
+async def read_aloud_daily(
+    request: ReadAloudDailyRequest,
+    user_sub: str = Depends(get_cognito_sub),
+    service: ReadAloudService = Depends(read_aloud_service),
+) -> ReadingAward:
+    """Award XP for a scene the learner has read aloud to its end.
+
+    `message_id` is the scene's ID, as for `/audio`. Reading the same scene again
+    earns only what it adds to the best earlier reading. Works for completed
+    stories too, and is safe to repeat.
+    """
+    try:
+        return service.record(
+            user_sub=user_sub,
+            session_id=request.session_id,
+            message_id=request.message_id,
+            words_read=request.words_read,
+        )
+    except (SessionNotFoundError, SceneNotFoundError) as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except (SessionRegistryError, ConversationHistoryError, XpStoreError) as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
 @chat_router.get("/history")
