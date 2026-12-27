@@ -164,7 +164,9 @@ runs on Lambda behind API Gateway, with a Cognito authorizer. It:
 - answers follow-up questions about feedback through Gemini directly (`/clarify`);
 - narrates each Tutor message in Finnish, with a voice per character and a tone
   for each line, using Gemini TTS (`/audio`). A `narration-worker` Lambda makes the
-  audio in the background as soon as the message is written.
+  audio in the background as soon as the message is written;
+- awards experience points (XP) for each learner message (see
+  [Experience points](#experience-points-xp)).
 
 ## Architecture
 
@@ -179,7 +181,7 @@ runs on Lambda behind API Gateway, with a Cognito authorizer. It:
 │  API Gateway (REST, Cognito authorizer) ──► Cognito User Pool              │
 │        │                                                                   │
 │        ▼                                                                   │
-│  messaging-service Lambda (FastAPI) ─┬───► DynamoDB: sessions, history     │
+│  messaging-service Lambda (FastAPI) ─┬───► DynamoDB: sessions, history, XP │
 │        │                             ├───► DynamoDB stories + S3 stories   │
 │        │                             ├───► DynamoDB narration-table        │
 │        │                             ├───► S3 narration audio (signs links)│
@@ -211,7 +213,7 @@ GitHub Actions (push to main) ─► cdk deploy AgentsStack ─► AgentMessagin
 | Stack | Creates |
 |---|---|
 | **AgentsStack** | The Story Designer and Tutor container images (linux/arm64, built by CDK); both AgentCore runtimes and their execution role; the Tutor checkpoint table; the `GeminiApiKey` and `LangSmithApiKey` secrets; SSM parameters holding the runtime ARNs |
-| **AgentMessagingStack** | The Cognito user pool and client; the stories table (`DateIndex`, `IdentifiedConceptIndex`), session table and conversation history table; the `sanora-stories-bucket-<env>` bucket; the messaging Lambda and REST API (100 s timeout); the `narration-worker` Lambda (its own image, 150 s timeout) with an error alarm, and the `narration-table` (status and voices, kept 7 days) and the private `sanora-narration-audio-bucket-<env>` bucket (audio deleted after 8 days); the story-designer Lambda (10 min timeout) with its daily schedule and an error alarm |
+| **AgentMessagingStack** | The Cognito user pool and client; the stories table (`DateIndex`, `IdentifiedConceptIndex`), session table, conversation history table and `learner-xp-table`; the `sanora-stories-bucket-<env>` bucket; the messaging Lambda and REST API (100 s timeout); the `narration-worker` Lambda (its own image, 150 s timeout) with an error alarm, and the `narration-table` (status and voices, kept 7 days) and the private `sanora-narration-audio-bucket-<env>` bucket (audio deleted after 8 days); the story-designer Lambda (10 min timeout) with its daily schedule and an error alarm |
 | **FrontendStack** | An Amplify app connected to the frontend GitHub repo, with Cognito and API settings read from SSM |
 
 ### Repository layout
@@ -274,6 +276,7 @@ and a user cannot see another user's sessions.
 | `POST` | `/api/v1/daily/chat/clarify` | Answers a question about the review of one message (`message_id`) |
 | `GET` | `/api/v1/daily/chat/history?session_id=…` | Rebuilds a session's conversation |
 | `GET` | `/api/v1/daily/chat/audio?session_id=…&message_id=…` | The narration of one Tutor message: a temporary MP3 link, or `pending` while it is being made |
+| `GET` | `/api/v1/xp` | The caller's total XP |
 | `GET` | `/health` | Health check |
 
 ### Starting a session
@@ -298,6 +301,8 @@ Each Tutor message (`TutorResponse`) has these fields:
 
 `/initialize` and `/advance` also return the message's `message_id` (null if it
 could not be stored), which `/audio` takes. `/history` lists it on Tutor messages.
+`/advance` also returns `xp`, described under
+[Experience points](#experience-points-xp).
 
 ### Learner turns: continue, then advance
 
@@ -336,6 +341,29 @@ until its story message has been produced. To recover:
   conflict means the message was never reviewed, so send it to `/continue` again.
 - If `/advance` fails, call `/advance` again. It resumes the turn from the step that
   failed. On `advance_in_progress`, wait a few seconds and retry.
+
+### Experience points (XP)
+
+`/advance` returns what the learner's message earned and their new total, for example
+`"xp": {"earned": 8, "total": 123}`. It is null on `/initialize`, or if awarding failed,
+which never stops the story. `/history` gives the same amount as `xp_earned` on the
+Tutor message that follows the learner's, and `GET /api/v1/xp` returns the total.
+
+`XP = 2 × different words (at most 12) × accuracy`, with halves rounded up:
+
+| Severity | 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| Accuracy | 100% | 90% | 75% | 50% | 25% | 0% |
+
+- A message that has nothing to do with the story earns 0.
+- Replaying a story earns XP again, but the same message (ignoring case, punctuation
+  and spacing) earns XP only once per story.
+- If the severity could not be scored, a mistake counts as severity 1.
+
+The rules are in `v1/service/xp/rules.py`. `learner-xp-table` holds each learner's
+`TOTAL`, an `AWARD#<message_id>` for each paid message, and a
+`MESSAGE#<story_id>#<hash>` for each text that has earned XP in a story. All three are
+written in one transaction.
 
 ### Clarifying feedback
 
@@ -587,6 +615,7 @@ export STORY_DESIGNER_TABLE_NAME="stories-table"
 export STORY_DESIGNER_BUCKET_NAME="sanora-stories-bucket-dev"
 export TUTOR_SESSION_TABLE_NAME="tutor-sessions-table"
 export CONVERSATION_HISTORY_TABLE_NAME="tutor-conversation-history-table"
+export LEARNER_XP_TABLE_NAME="learner-xp-table"   # optional: without it, no XP is awarded
 export GEMINI_API_KEY="..."            # or GEMINI_API_KEY_SECRET_NAME=GeminiApiKey
 # Optional: narration. Without these, /audio answers 503 and nothing is prefetched.
 export NARRATION_TABLE_NAME="narration-table"
@@ -645,6 +674,7 @@ by date, or find stories in which given grammar concepts were identified.
 | `STORY_DESIGNER_TABLE_NAME`, `STORY_DESIGNER_BUCKET_NAME` | messaging, story-designer | Where stories are stored |
 | `STORY_DESIGNER_RUNTIME_ARN` | story-designer | The Story Designer runtime |
 | `TUTOR_SESSION_TABLE_NAME`, `CONVERSATION_HISTORY_TABLE_NAME` | messaging | Sessions and saved messages |
+| `LEARNER_XP_TABLE_NAME` | messaging | XP awards and totals |
 | `GEMINI_API_KEY_SECRET_NAME` | messaging, narration-worker | Secret holding the Gemini key |
 | `NARRATION_TABLE_NAME`, `NARRATION_AUDIO_BUCKET_NAME` | messaging, narration-worker | Narration status and voices; the MP3s |
 | `NARRATION_WORKER_FUNCTION_NAME` | messaging | The worker it starts for each new scene |
@@ -700,7 +730,7 @@ cdk destroy AgentsStack
 ```
 
 `cdk destroy` keeps the DynamoDB tables that hold learner and story data (stories,
-sessions, history and checkpoints). It deletes `narration-table`, whose contents can
+sessions, history, XP and checkpoints). It deletes `narration-table`, whose contents can
 be made again. It can only delete the stories and narration audio buckets when they
 are empty. Delete the kept tables and empty the buckets by hand if you want
 everything removed.

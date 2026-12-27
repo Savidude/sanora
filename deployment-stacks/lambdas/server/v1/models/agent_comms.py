@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.json_schema import SkipJsonSchema
 from sanora_contracts import TutorResponse, TutorResponseReview, TutorReviewResponse
 
+from v1.models.xp import XpAward
+
 
 class InitializeDailyRequest(BaseModel):
     """Required data for initializing a daily story"""
@@ -71,6 +73,9 @@ class DailyTutorResponse(PublicTutorResponse):
     response_review: TutorResponseReview | None = None
     # Identifies the message for `/audio`; None if it could not be stored.
     message_id: str | None = None
+    # For the learner message this responds to; None if there was none, or if
+    # awarding XP failed.
+    xp: XpAward | None = None
 
 
 class DailyNarrationResponse(BaseModel):
@@ -105,6 +110,9 @@ class TutorHistoryMessage(BaseModel):
     # Missing on messages stored before narration existed.
     message_id: str | None = None
     tutor_response: PublicTutorResponse
+    # What the learner message before this one earned. Missing on the opening
+    # message and on messages stored before XP existed.
+    xp_earned: int | None = None
 
 
 HistoryMessage = Annotated[

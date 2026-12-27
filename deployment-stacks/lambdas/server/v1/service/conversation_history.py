@@ -86,14 +86,17 @@ class ConversationHistory:
         tutor_responded_at: datetime,
         user_message: str | None = None,
         user_sent_at: datetime | None = None,
+        xp_earned: int | None = None,
     ) -> str:
         """Store one conversation turn and return the Tutor message's ID.
 
         The initialization turn has no user message, so only the Tutor
         response is stored for it. The ID is how the learner asks for the
-        narration of that message.
+        narration of that message. `xp_earned` is what the learner message
+        this responds to earned.
         """
         message_id = uuid.uuid4().hex
+        xp_content = {} if xp_earned is None else {"xp_earned": xp_earned}
         items = []
         if user_message is not None:
             items.append(
@@ -117,6 +120,7 @@ class ConversationHistory:
                     "tutor_response": json.loads(
                         json.dumps(tutor_response), parse_float=Decimal
                     ),
+                    **xp_content,
                 },
             )
         )
@@ -168,6 +172,27 @@ class ConversationHistory:
                 "Failed to record Tutor conversation history"
             ) from error
         return message_id
+
+    def latest_message(
+        self, *, user_sub: str, session_id: str
+    ) -> dict[str, Any] | None:
+        """Return the newest message in the session, whoever sent it."""
+        try:
+            response = self.table.query(
+                KeyConditionExpression=(
+                    Key("PK").eq(self._partition_key(user_sub, session_id))
+                    & Key("SK").begins_with(MESSAGE_SK_PREFIX)
+                ),
+                ScanIndexForward=False,
+                Limit=1,
+                ConsistentRead=True,
+            )
+        except ClientError as error:
+            raise ConversationHistoryError(
+                "Failed to read Tutor conversation history"
+            ) from error
+        items = response.get("Items", [])
+        return items[0] if items else None
 
     def get_history(
         self,

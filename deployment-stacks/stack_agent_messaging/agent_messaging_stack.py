@@ -56,6 +56,7 @@ class AgentMessagingStack(Stack):
         conversation_history_table = self._create_conversation_history_table(
             shared_values
         )
+        learner_xp_table = self._create_learner_xp_table(shared_values)
         story_bucket = self._create_story_bucket(shared_values, ssm_paths)
         narration_bucket = self._create_narration_audio_bucket(
             shared_values, ssm_paths
@@ -70,6 +71,7 @@ class AgentMessagingStack(Stack):
             story_designer_table,
             tutor_session_table,
             conversation_history_table,
+            learner_xp_table,
             story_bucket,
             narration_table,
             narration_bucket,
@@ -145,6 +147,7 @@ class AgentMessagingStack(Stack):
         story_designer_table: dynamodb.Table,
         tutor_session_table: dynamodb.Table,
         conversation_history_table: dynamodb.Table,
+        learner_xp_table: dynamodb.Table,
         story_bucket: s3.Bucket,
         narration_table: dynamodb.Table,
         narration_bucket: s3.Bucket,
@@ -201,6 +204,7 @@ class AgentMessagingStack(Stack):
                 "CONVERSATION_HISTORY_TABLE_NAME": (
                     conversation_history_table.table_name
                 ),
+                "LEARNER_XP_TABLE_NAME": learner_xp_table.table_name,
                 "STORY_DESIGNER_BUCKET_NAME": story_bucket.bucket_name,
                 "GEMINI_API_KEY_SECRET_NAME": gemini_secret.secret_name,
                 "NARRATION_WORKER_FUNCTION_NAME": narration_worker.function_name,
@@ -215,6 +219,7 @@ class AgentMessagingStack(Stack):
         story_designer_table.grant_read_data(messaging_function)
         tutor_session_table.grant_read_write_data(messaging_function)
         conversation_history_table.grant_read_write_data(messaging_function)
+        learner_xp_table.grant_read_write_data(messaging_function)
         story_bucket.grant_read(messaging_function)
         narration_table.grant_read_write_data(messaging_function)
         # Audio links are signed with the messaging function's credentials.
@@ -424,6 +429,28 @@ class AgentMessagingStack(Stack):
             self,
             shared_values.dynamodb_conversation_history_table_name,
             table_name=shared_values.dynamodb_conversation_history_table_name,
+            partition_key=dynamodb.Attribute(
+                name="PK", type=dynamodb.AttributeType.STRING
+            ),
+            sort_key=dynamodb.Attribute(name="SK", type=dynamodb.AttributeType.STRING),
+            billing_mode=dynamodb.BillingMode.PAY_PER_REQUEST,
+            point_in_time_recovery_specification=dynamodb.PointInTimeRecoverySpecification(
+                point_in_time_recovery_enabled=True
+            ),
+            removal_policy=RemovalPolicy.RETAIN,
+        )
+
+    def _create_learner_xp_table(self, shared_values: SharedValues) -> dynamodb.Table:
+        """Create the table of XP awards and each learner's total.
+
+        PK: ``USER#<cognito sub>``
+        SK: ``TOTAL``, ``AWARD#<message id>`` or
+        ``MESSAGE#<story id>#<hash of the message>``
+        """
+        return dynamodb.Table(
+            self,
+            shared_values.dynamodb_learner_xp_table_name,
+            table_name=shared_values.dynamodb_learner_xp_table_name,
             partition_key=dynamodb.Attribute(
                 name="PK", type=dynamodb.AttributeType.STRING
             ),
@@ -756,6 +783,14 @@ class AgentMessagingStack(Stack):
         calendar_res = selection_res.add_resource("calendar")
         month_res = calendar_res.add_resource("{month}")
         month_res.add_method(
+            "GET",
+            messaging_integration,
+            authorization_type=apigw.AuthorizationType.COGNITO,
+            authorizer=authorizer,
+        )
+
+        xp_res = v1_res.add_resource("xp")
+        xp_res.add_method(
             "GET",
             messaging_integration,
             authorization_type=apigw.AuthorizationType.COGNITO,

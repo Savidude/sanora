@@ -87,6 +87,7 @@ def _tutor_response(
             **result.tutor_response,
             "session_id": result.session_id,
             "message_id": result.message_id,
+            "xp": result.xp,
         }
     )
 
