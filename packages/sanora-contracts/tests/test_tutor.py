@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from sanora_contracts import TutorResponse
+from sanora_contracts import MessageScore, TutorResponse
 
 MESSAGE = "Avaatko kirjeen?"
 
@@ -68,3 +68,16 @@ def test_a_plain_message_can_have_no_annotations() -> None:
 def test_rejects_annotations_that_do_not_fit_the_message(annotations) -> None:
     with pytest.raises(ValidationError):
         TutorResponse.model_validate(_response(annotations))
+
+
+@pytest.mark.parametrize("severity", [None, 0, 5])
+def test_the_message_score_is_kept(severity) -> None:
+    score = {"severity": severity, "is_related": True}
+    response = TutorResponse.model_validate({**_response([]), "message_score": score})
+    assert response.model_dump()["message_score"] == score
+
+
+@pytest.mark.parametrize("severity", [-1, 6])
+def test_rejects_severity_outside_the_scale(severity) -> None:
+    with pytest.raises(ValidationError):
+        MessageScore(severity=severity, is_related=True)

@@ -18,6 +18,7 @@ from .story_designer import (
     StoryTurnSummary,
 )
 from .tutor import (
+    MessageScore,
     TutorAnnotation,
     TutorCorrection,
     TutorErrorDetails,
@@ -32,6 +33,7 @@ __all__ = [
     "NARRATION_CAST_SK",
     "NARRATION_RETENTION",
     "NARRATION_STATUS_SK_PREFIX",
+    "MessageScore",
     "NarrationRequest",
     "NarrationStatusValue",
     "GrammarConceptProgress",

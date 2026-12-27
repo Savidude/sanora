@@ -100,8 +100,26 @@ class TutorAnnotation(BaseModel):
         return self
 
 
+class MessageScore(BaseModel):
+    """What the learner's points for one reviewed message are based on.
+
+    Attributes:
+        severity: How serious the mistakes in the message are, from 0 (correct),
+            then 1 (a slip) to 5 (meaning lost). ``None`` if scoring failed.
+        is_related: Whether the message responds to the story. ``None`` if judging
+            it failed.
+    """
+
+    severity: int | None = Field(ge=0, le=5)
+    is_related: bool | None
+
+
 class TutorResponse(BaseModel):
-    """Response returned by the Tutor AgentCore runtime."""
+    """Response returned by the Tutor AgentCore runtime.
+
+    `message_score` is for the learner message this responds to, and is None when
+    there is no such message. It is for the server only.
+    """
 
     message: str
     message_en: Any
@@ -111,6 +129,7 @@ class TutorResponse(BaseModel):
     story_complete: bool
     response_review: TutorResponseReview | None = None
     annotations: list[TutorAnnotation] | None = None
+    message_score: MessageScore | None = None
 
     @model_validator(mode="after")
     def validate_annotations(self):

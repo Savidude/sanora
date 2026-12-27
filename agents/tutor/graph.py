@@ -6,6 +6,7 @@ import os
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph_checkpoint_aws import DynamoDBSaver
+from sanora_contracts import MessageScore
 
 from .models import (
     Annotation,
@@ -66,6 +67,7 @@ CHECKPOINT_TYPES = (
     ErrorDetails,
     Expression,
     FallbackContext,
+    MessageScore,
     NudgeDraft,
     Review,
     Span,

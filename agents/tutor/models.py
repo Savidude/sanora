@@ -199,6 +199,16 @@ class SeverityOutput(BaseModel):
     severity: int = Field(ge=1, le=5)
 
 
+class RelatednessOutput(BaseModel):
+    """Whether the learner's message responds to the story."""
+
+    # Comes first so the model judges the message before deciding.
+    reason: str = Field(
+        description="One short sentence on how the message does or does not respond."
+    )
+    is_related: bool
+
+
 class Translation(BaseModel):
     """Output of the translator: the story message in plain Finnish."""
 
