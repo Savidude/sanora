@@ -130,7 +130,7 @@ continue:  learner message ─► reviewer ─► (review returned)
 advance:   state_evaluator ─┬─► facilitator ────────────┐
                             ├─► force_decision_gate ─►  │
                             │     fallback_facilitator ─┤─► translator ─┬─► annotator ─► (Finnish message)
-                            │       ▲ │ (nudges only)   │               └─► severity ─► (kept in the state)
+                            │       ▲ │ (nudges only)   │               └─► severity ─► (score, server only)
                             │       │ ▼                 │
                             │     nudge_checker ────────┤
                             └─► story_ending ───────────┘
@@ -147,7 +147,7 @@ advance:   state_evaluator ─┬─► facilitator ─────────�
 | `story_ending` | none | Shows the Story Designer's ending after the last decision |
 | `translator` | Gemini 3.5 Flash Lite | Translates the English narration into plain A1 Finnish. A translation too short to cover the whole message is tried again, the last time with Gemini 3.8 Flash |
 | `annotator` | Gemini 3.8 Flash | Gives each Finnish word, or a few words read together (`minulla on`, "I have"), its English in context, marks it as a gloss (shown on tap) or, for hard words, help (shown under the word), and picks 3–5 hint words. Code places each annotated word or phrase in the text as character offsets, so the Finnish itself is never rewritten. If no usable annotation comes back after two tries, the message is shown plain. |
-| `severity` | Gemini 3.8 Flash | Scores how serious the mistakes in the learner's message are: 0 (correct), then 1 (a slip) to 5 (meaning lost), following the rubric in `prompts/severity.md`. Runs beside the annotator so that the story does not wait for it. The score stays in the graph state and is not returned by the API; it is null if scoring fails |
+| `severity` | Gemini 3.8 Flash; GPT-OSS 120B for `is_related` | Scores every learner message on two things, in two parallel calls: how serious its mistakes are, from 0 (correct, no call needed), then 1 (a slip) to 5 (meaning lost), following `prompts/severity.md`; and whether it responds to the story at all (`is_related`), following `prompts/relatedness.md`. Runs beside the annotator so that the story does not wait for it. Both are kept in the state as `message_score` and returned to the messaging Lambda with the `advance` response, but the Lambda leaves them out of its API responses. A value whose call failed is null |
 
 When LangSmith is configured, tracing for the Tutor is turned on.
 

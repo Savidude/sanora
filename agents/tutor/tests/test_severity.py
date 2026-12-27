@@ -6,9 +6,10 @@ from unittest.mock import MagicMock
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import ValidationError
+from sanora_contracts import MessageScore
 
 from tutor.graph import graph
-from tutor.models import ErrorDetails, Expression, Review, SeverityOutput
+from tutor.models import ErrorDetails, Expression, RelatednessOutput, Review, SeverityOutput
 from tutor.nodes import severity as severity_node
 from tutor.nodes.severity import severity
 
@@ -47,37 +48,77 @@ def _state(review: Review | None) -> dict:
     }
 
 
+def _score(severity: int | None, is_related: bool | None) -> dict:
+    return {"message_score": MessageScore(severity=severity, is_related=is_related)}
+
+
 @pytest.fixture
-def llm(monkeypatch):
-    llm = MagicMock()
-    llm.invoke.return_value = SeverityOutput(reason="Clear at once.", severity=2)
-    monkeypatch.setattr(severity_node, "_severity_llm", lambda: llm)
-    return llm
+def llms(monkeypatch):
+    """The model behind each question, by its output schema."""
+    llms = {SeverityOutput: MagicMock(), RelatednessOutput: MagicMock()}
+    llms[SeverityOutput].invoke.return_value = SeverityOutput(reason="", severity=2)
+    llms[RelatednessOutput].invoke.return_value = RelatednessOutput(
+        reason="", is_related=True
+    )
+    monkeypatch.setattr(severity_node, "_severity_llm", lambda: llms[SeverityOutput])
+    monkeypatch.setattr(
+        severity_node, "_relatedness_llm", lambda: llms[RelatednessOutput]
+    )
+    return llms
 
 
-@pytest.mark.parametrize(("review", "score"), [(CORRECT, 0), (None, None)])
-def test_no_model_call_without_a_mistake(llm, review, score):
-    assert severity(_state(review)) == {"severity": score}
-    llm.invoke.assert_not_called()
-
-
-def test_a_mistake_is_scored_against_the_question_it_answered(llm):
-    assert severity(_state(MISTAKE)) == {"severity": 2}
-
+def _sent(llm) -> dict:
     (messages,), _ = llm.invoke.call_args
-    sent = json.loads(messages[-1].content)
-    assert sent["story_message"] == "Do you open the letter?"
-    assert sent["learner_message"] == "Odotan. Avaan kirje."
+    return json.loads(messages[-1].content)
+
+
+def test_nothing_is_judged_without_a_reviewed_message(llms):
+    assert severity(_state(None)) == {"message_score": None}
+    for llm in llms.values():
+        llm.invoke.assert_not_called()
+
+
+def test_a_correct_message_scores_zero_without_asking_for_a_severity(llms):
+    assert severity(_state(CORRECT)) == _score(0, True)
+    llms[SeverityOutput].invoke.assert_not_called()
+
+
+@pytest.mark.parametrize(("review", "score"), [(CORRECT, 0), (MISTAKE, 2)])
+def test_an_unrelated_message_keeps_its_severity(llms, review, score):
+    llms[RelatednessOutput].invoke.return_value = RelatednessOutput(
+        reason="", is_related=False
+    )
+    assert severity(_state(review)) == _score(score, False)
+
+
+def test_a_mistake_is_judged_against_the_question_it_answered(llms):
+    assert severity(_state(MISTAKE)) == _score(2, True)
+
+    exchange = {
+        "story_message": "Do you open the letter?",
+        "learner_message": "Odotan. Avaan kirje.",
+    }
+    assert _sent(llms[RelatednessOutput]) == {
+        **exchange,
+        "learner_message_english": "I wait. I open the letter.",
+    }
     # `message_en` repeats the corrections, so it is left out.
-    assert sent["review"] == {
-        "error_details": MISTAKE.error_details.model_dump(mode="json")
+    assert _sent(llms[SeverityOutput]) == {
+        **exchange,
+        "review": {"error_details": MISTAKE.error_details.model_dump(mode="json")},
     }
 
 
-def test_the_story_goes_on_when_scoring_fails(llm):
-    llm.invoke.side_effect = TimeoutError
+@pytest.mark.parametrize(
+    ("failing", "score"),
+    [(SeverityOutput, (None, True)), (RelatednessOutput, (2, None))],
+)
+def test_one_failed_call_does_not_stop_the_story_or_the_other_call(
+    llms, failing, score
+):
+    llms[failing].invoke.side_effect = TimeoutError
 
-    assert severity(_state(MISTAKE)) == {"severity": None}
+    assert severity(_state(MISTAKE)) == _score(*score)
 
 
 @pytest.mark.parametrize("score", [0, 6])

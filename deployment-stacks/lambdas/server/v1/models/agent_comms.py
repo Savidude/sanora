@@ -1,9 +1,10 @@
 """Communication models for request-response based communication with agentic systems."""
 
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic.json_schema import SkipJsonSchema
 from sanora_contracts import TutorResponse, TutorResponseReview, TutorReviewResponse
 
 
@@ -56,7 +57,14 @@ class DailyReviewResponse(TutorReviewResponse):
     message_id: str | None = None
 
 
-class DailyTutorResponse(TutorResponse):
+class PublicTutorResponse(TutorResponse):
+    """Tutor response as the client sees it, without the server-only fields."""
+
+    # `Any`, because the API docs would still list the `MessageScore` type.
+    message_score: SkipJsonSchema[Any] = Field(default=None, exclude=True)
+
+
+class DailyTutorResponse(PublicTutorResponse):
     """Tutor response annotated with the public daily-session identifier."""
 
     session_id: str
@@ -96,7 +104,7 @@ class TutorHistoryMessage(BaseModel):
     created_at: datetime
     # Missing on messages stored before narration existed.
     message_id: str | None = None
-    tutor_response: TutorResponse
+    tutor_response: PublicTutorResponse
 
 
 HistoryMessage = Annotated[

@@ -8,6 +8,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde import jsonplus
+from sanora_contracts import MessageScore
 
 import tutor_agent
 from tutor.graph import builder, checkpoint_serde
@@ -20,6 +21,7 @@ from tutor.models import (
     NudgeCheckOutput,
     NameLocalizerOutput,
     NameMapping,
+    RelatednessOutput,
     Review,
     SeverityOutput,
     Span,
@@ -445,6 +447,8 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
 
     scorer = _mock_llm(SeverityOutput(reason="Clear.", severity=2))
     monkeypatch.setattr(severity, "_severity_llm", lambda: scorer)
+    relatedness = _mock_llm(RelatednessOutput(reason="Fits.", is_related=True))
+    monkeypatch.setattr(severity, "_relatedness_llm", lambda: relatedness)
 
     _initialize(agent)
     agent({"kind": "continue", "message": "En tiedä."})
@@ -454,7 +458,7 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
         agent({"kind": "advance"})
     agent({"kind": "advance"})
     agent({"kind": "continue", "message": "Avaan kirje."})
-    agent({"kind": "advance"})  # match: the story moves on
+    advanced = agent({"kind": "advance"})  # match: the story moves on
 
     values = tutor_agent.graph.get_state({"configurable": {"thread_id": "test-session"}}).values
     assert blocked == []
@@ -465,4 +469,5 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
     assert all(isinstance(span, Span) for span in values["annotation"].spans)
     assert all(isinstance(hint, Expression) for hint in values["annotation"].hints)
     assert values["current_story_state"] == 2
-    assert values["severity"] == 2
+    assert values["message_score"] == MessageScore(severity=2, is_related=True)
+    assert advanced["message_score"] == {"severity": 2, "is_related": True}

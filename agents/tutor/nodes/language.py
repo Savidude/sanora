@@ -140,7 +140,7 @@ def reviewer(state: TutorState) -> dict:
 
     return {
         "response_review": review,
-        "severity": None,
+        "message_score": None,
         "messages_english": [HumanMessage(content=review.message_en)],
         "pending_advance": True,
     }

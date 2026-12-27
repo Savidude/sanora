@@ -111,6 +111,7 @@ def _tutor_response(response: dict) -> dict:
             if response_review is not None
             else None
         ),
+        message_score=response.get("message_score"),
     ).model_dump(mode="json")
 
 

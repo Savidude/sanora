@@ -6,9 +6,17 @@ from typing import Annotated
 
 from langchain_core.messages import BaseMessage
 from langgraph.graph.message import add_messages
+from sanora_contracts import MessageScore
 from typing_extensions import TypedDict
 
-from .models import Annotation, FallbackContext, NudgeDraft, Review, State, Translation
+from .models import (
+    Annotation,
+    FallbackContext,
+    NudgeDraft,
+    Review,
+    State,
+    Translation,
+)
 
 _STORY_STATES_PATH = Path(__file__).with_name("story_states.json")
 
@@ -59,9 +67,9 @@ class TutorState(TypedDict):
         messages_english: The English counterpart of ``messages``. Appended to
             with ``add_messages``.
         response_review: The reviewer's assessment of the latest learner message.
-        severity: How serious the mistakes in the latest reviewed message are, from
-            0 (correct) to 5 (meaning lost). ``None`` until the message is scored,
-            or if scoring failed. Not returned by the API.
+        message_score: How serious the mistakes in the latest reviewed message are,
+            and whether it responds to the story. ``None`` until the message is
+            scored. Not returned by the API.
         translation: The translation produced for the latest message.
         annotation: The annotation produced for the latest message.
         scenario: The scenario the story is set in.
@@ -86,7 +94,7 @@ class TutorState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
     messages_english: Annotated[list[BaseMessage], add_messages]
     response_review: Review
-    severity: int | None
+    message_score: MessageScore | None
     translation: Translation
     annotation: Annotation
     scenario: str

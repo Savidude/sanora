@@ -19,6 +19,7 @@ _CACHED_LLM_BUILDERS = (
     language._structured_llm,
     names._llm,
     severity._severity_llm,
+    severity._relatedness_llm,
 )
 
 
