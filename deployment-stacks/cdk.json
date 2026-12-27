@@ -1,5 +1,5 @@
 {
-  "app": "/Users/savidudias/anaconda3/envs/sanora/bin/python app.py",
+  "app": "python app.py",
   "watch": {
     "include": [
       "**"
