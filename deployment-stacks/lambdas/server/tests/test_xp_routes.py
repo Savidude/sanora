@@ -47,7 +47,18 @@ def _use(**methods) -> None:
 
 @pytest.mark.parametrize(
     ("xp", "expected"),
-    [(XpAward(earned=8, total=123), {"earned": 8, "total": 123}), (None, None)],
+    [
+        (
+            XpAward(earned=8, total=153),
+            {
+                "earned": 8,
+                "total": 153,
+                "level": {"number": 3, "xp_into_level": 3, "xp_for_next_level": 150},
+                "leveled_up": True,
+            },
+        ),
+        (None, None),
+    ],
 )
 def test_advance_returns_the_xp(client, xp, expected):
     result = DailySessionResult(session_id="s1", tutor_response=TUTOR_RESPONSE, xp=xp)
@@ -115,14 +126,18 @@ def test_the_latest_message_is_read_newest_first():
     assert table.query_kwargs["ConsistentRead"] is True
 
 
-def test_the_total_is_the_callers(client):
+def test_the_total_and_level_are_the_callers(client):
     app.dependency_overrides[xp_store] = lambda: SimpleNamespace(
         total=lambda user_sub: {"u1": 123}[user_sub]
     )
 
     response = client.get("/api/v1/xp")
 
-    assert (response.status_code, response.json()) == (200, {"total": 123})
+    assert response.status_code == 200
+    assert response.json() == {
+        "total": 123,
+        "level": {"number": 2, "xp_into_level": 73, "xp_for_next_level": 100},
+    }
 
 
 def test_an_unavailable_total_is_a_503(client):
