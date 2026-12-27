@@ -52,3 +52,7 @@ class NarrationNotFoundError(Exception):
 
 class NarrationStoreError(Exception):
     """Raised when narration status or audio cannot be read or written."""
+
+
+class XpStoreError(Exception):
+    """Raised when the learner's XP cannot be read or written."""

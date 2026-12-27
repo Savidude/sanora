@@ -23,6 +23,7 @@ from exceptions import (
     TurnConflictError,
 )
 from sanora_contracts import TutorTurnConflict
+from v1.models.xp import XpAward
 from v1.service.agent_runtimes import Runtime
 from v1.service.clarifier import ClarificationContext, clarify
 from v1.service.conversation_history import (
@@ -32,6 +33,8 @@ from v1.service.conversation_history import (
     utc_now,
 )
 from v1.service.session_registry import SessionRegistry
+from v1.service.xp.rules import effective_severity, is_unrelated, message_xp
+from v1.service.xp.store import XpStore
 
 logger = logging.getLogger(__name__)
 DATE_INDEX_NAME = "DateIndex"
@@ -47,6 +50,8 @@ class DailySessionResult:
     tutor_response: dict[str, Any]
     # Identifies the stored Tutor message for `/audio`; None if it was not stored.
     message_id: str | None = None
+    # What the learner's message earned; None if there was none or awarding failed.
+    xp: XpAward | None = None
 
 
 @dataclass(frozen=True)
@@ -81,6 +86,7 @@ class AgentCommunicationService:
                 os.environ["CONVERSATION_HISTORY_TABLE_NAME"]
             )
         )
+        self.xp_store = XpStore()
 
     def get_story_data(self, story: dict[str, Any]) -> dict[str, Any]:
         """Return a story's scenario, ending, characters and states loaded from S3."""
@@ -308,17 +314,63 @@ class AgentCommunicationService:
             current_story_state=tutor_response["current_story_state"],
             story_complete=tutor_response["story_complete"],
         )
+        # Before the Tutor's message is stored, while the learner's is the newest.
+        xp = self._award_xp(
+            user_sub=user_sub, session=session, tutor_response=tutor_response
+        )
         message_id = self._record_history(
             user_sub=user_sub,
             session_id=session_id,
             tutor_response=tutor_response,
             tutor_responded_at=tutor_responded_at,
+            xp_earned=xp.earned if xp is not None else None,
         )
         return DailySessionResult(
             session_id=session_id,
             tutor_response=tutor_response,
             message_id=message_id,
+            xp=xp,
         )
+
+    def _award_xp(
+        self,
+        *,
+        user_sub: str,
+        session: dict[str, Any],
+        tutor_response: dict[str, Any],
+    ) -> XpAward | None:
+        """Award XP for the learner message the Tutor just responded to.
+
+        The Tutor runtime has already advanced by the time this runs, so any
+        failure is logged and gives None rather than breaking the story.
+        """
+        session_id = session["session_id"]
+        try:
+            story_id = session.get("story_id")
+            latest = self.conversation_history.latest_message(
+                user_sub=user_sub, session_id=session_id
+            )
+            # If storing the learner's message failed, an older message is the
+            # newest, and the score does not belong to it.
+            if not story_id or latest is None or latest.get("role") != USER_ROLE:
+                logger.warning("No learner message to award XP in %s", session_id)
+                return None
+
+            message = latest["message"]
+            score = tutor_response.get("message_score")
+            severity = effective_severity(score, tutor_response.get("response_review"))
+            earned = self.xp_store.award(
+                user_sub=user_sub,
+                story_id=story_id,
+                message_id=latest["message_id"],
+                message=message,
+                severity=severity,
+                xp=0 if is_unrelated(score) else message_xp(message, severity),
+            )
+            return XpAward(earned=earned, total=self.xp_store.total(user_sub))
+        except Exception:
+            logger.exception("Failed to award XP in session %s", session_id)
+            return None
 
     def _invoke_tutor_agent(
         self,

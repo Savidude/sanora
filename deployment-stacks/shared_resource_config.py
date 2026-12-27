@@ -31,6 +31,7 @@ class SharedValues:
         "tutor-conversation-history-table"
     )
     dynamodb_narration_table_name: str = "narration-table"
+    dynamodb_learner_xp_table_name: str = "learner-xp-table"
 
     lambda_messaging_function_name: str = "messaging-service"
     lambda_story_designer_function_name: str = "story-designer"
