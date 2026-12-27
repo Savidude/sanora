@@ -1,4 +1,4 @@
-"""How much XP a learner's message earns. Plain calculation, no AWS calls."""
+"""How much XP messages and reading aloud earn. Plain calculation, no AWS calls."""
 
 import re
 import unicodedata
@@ -12,8 +12,20 @@ ACCURACY_PERCENT = {0: 100, 1: 90, 2: 75, 3: 50, 4: 25, 5: 0}
 # Used when a mistake could not be scored, so that our failure costs the learner little.
 UNSCORED_MISTAKE_SEVERITY = 1
 
+# Reading a scene aloud.
+READ_WORDS_PER_XP = 4
+MAX_READING_XP = 10
+# Faster than anyone reads aloud, so only a made-up reading is refused.
+MAX_READ_WORDS_PER_SECOND = 4
+
 # Letters, with hyphens and apostrophes inside a word ("linja-auto", "vaa'an").
 _WORD = re.compile(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*")
+
+
+# What the app counts as a word of a scene (`read-aloud/words.ts`): numbers too.
+_SCENE_WORD = re.compile(r"[^\W_]+(?:['’-][^\W_]+)*")
+# The English inside scenes stored before annotations existed: `sana[[word]](help)`.
+_INLINE_ENGLISH = re.compile(r"\[\[[^\]]*\]\]|\([^()]*\)")
 
 
 def words(message: str) -> list[str]:
@@ -51,3 +63,21 @@ def message_xp(message: str, severity: int) -> int:
     """Return the XP for a related message, with halves rounded up."""
     full_xp = XP_PER_WORD * word_count(message)
     return (full_xp * ACCURACY_PERCENT[severity] + 50) // 100
+
+
+def scene_words(tutor_response: dict[str, Any]) -> list[str]:
+    """Return the Finnish words of a scene, in order, that the learner reads aloud."""
+    text = str(tutor_response.get("message") or "")
+    if tutor_response.get("annotations") is None:
+        text = _INLINE_ENGLISH.sub(" ", text)
+    return _SCENE_WORD.findall(unicodedata.normalize("NFC", text).lower())
+
+
+def reading_xp(words_read: int) -> int:
+    """Return the XP for reading this many words of a scene aloud."""
+    return min(words_read // READ_WORDS_PER_XP, MAX_READING_XP)
+
+
+def is_too_fast(words_read: int, seconds: float) -> bool:
+    """Return whether nobody could have read this many words in the time."""
+    return words_read > seconds * MAX_READ_WORDS_PER_SECOND

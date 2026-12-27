@@ -165,7 +165,7 @@ runs on Lambda behind API Gateway, with a Cognito authorizer. It:
 - narrates each Tutor message in Finnish, with a voice per character and a tone
   for each line, using Gemini TTS (`/audio`). A `narration-worker` Lambda makes the
   audio in the background as soon as the message is written;
-- awards experience points (XP) for each learner message (see
+- awards experience points (XP) for learner messages and for reading scenes aloud (see
   [Experience points](#experience-points-xp)).
 
 ## Architecture
@@ -274,6 +274,7 @@ and a user cannot see another user's sessions.
 | `POST` | `/api/v1/daily/chat/continue` | Reviews a learner message and returns `response_review` and a `message_id` |
 | `POST` | `/api/v1/daily/chat/advance` | Continues the story after the reviewed message and returns the next Tutor message |
 | `POST` | `/api/v1/daily/chat/clarify` | Answers a question about the review of one message (`message_id`) |
+| `POST` | `/api/v1/daily/chat/read-aloud` | Awards XP for a scene the learner has read aloud |
 | `GET` | `/api/v1/daily/chat/history?session_id=…` | Rebuilds a session's conversation |
 | `GET` | `/api/v1/daily/chat/audio?session_id=…&message_id=…` | The narration of one Tutor message: a temporary MP3 link, or `pending` while it is being made |
 | `GET` | `/api/v1/xp` | The caller's total XP and level |
@@ -370,14 +371,34 @@ learner's, and `GET /api/v1/xp` returns `total` and `level`.
   and spacing) earns XP only once per story.
 - If the severity could not be scored, a mistake counts as severity 1.
 
+**Reading aloud:** when the learner has read a scene to its end, the client sends how many
+of its words were recognised (without the skipped ones):
+
+```json
+POST /api/v1/daily/chat/read-aloud
+{ "session_id": "...", "message_id": "...", "words_read": 24 }
+```
+
+It earns 1 XP for every 4 words, up to 10 XP per scene. The response is the same as `xp`
+above, plus `scene_xp`: all that reading this scene has earned in the session, which
+`/history` gives as `reading_xp` on the Tutor message.
+
+- Reading the same text again in the same story, or in a replay, earns only what it adds
+  to the best earlier reading.
+- The browser recognises the speech, so the server can't tell whether a scene was really
+  read. It counts the words in its own copy of the scene and limits `words_read` to that,
+  and gives nothing for more than 4 words per second since the scene was written, so a
+  made-up reading never earns more than a perfect one.
+- It is safe to send again after a failure.
+
 The rules are in `v1/service/xp/rules.py`. `learner-xp-table` holds each learner's
-`TOTAL`, an `AWARD#<message_id>` for each paid message, and a
-`MESSAGE#<story_id>#<hash>` for each text that has earned XP in a story. All three are
-written in one transaction.
+`TOTAL`, an `AWARD#<message_id>` for each paid message, a `MESSAGE#<story_id>#<hash>` for
+each text that has earned XP in a story, and a `READING#<story_id>#<hash>` with the most
+that reading a scene has earned. Each award and the total are written in one transaction.
 
 **Levels:** everyone starts at level 1, and going from level N to N + 1 costs `50 × N` XP,
 so level 2 starts at 50 XP in total, level 3 at 150 and level 10 at 2,250. There is no
-highest level. `leveled_up` is true only on the message that reached the level. Levels are
+highest level. `leveled_up` is true only on the award that reached the level. Levels are
 worked out from the total in `v1/service/xp/levels.py` and never stored, so changing the
 curve changes everyone's level at once, and making it harder demotes people.
 

@@ -145,6 +145,13 @@ class SessionRegistry:
         session_id: str,
     ) -> dict[str, Any]:
         """Return an active, non-expired session owned by ``user_sub``."""
+        item = self.get_session(user_sub=user_sub, session_id=session_id)
+        if item.get("status") != ACTIVE_STATUS:
+            raise SessionNotFoundError("Tutor session was not found")
+        return item
+
+    def get_session(self, *, user_sub: str, session_id: str) -> dict[str, Any]:
+        """Return a session owned by ``user_sub`` that is active or completed."""
         try:
             response = self.table.get_item(
                 Key=self._key(user_sub, session_id),
@@ -158,8 +165,12 @@ class SessionRegistry:
         if (
             not item
             or item.get("user_sub") != user_sub
-            or item.get("status") != ACTIVE_STATUS
-            or int(item.get("expires_at", 0)) <= now
+            or item.get("status") not in (ACTIVE_STATUS, COMPLETE_STATUS)
+            # Completed sessions are kept for good, so they have no expiry.
+            or (
+                item["status"] == ACTIVE_STATUS
+                and int(item.get("expires_at", 0)) <= now
+            )
         ):
             raise SessionNotFoundError("Tutor session was not found")
 

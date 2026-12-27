@@ -54,5 +54,9 @@ class NarrationStoreError(Exception):
     """Raised when narration status or audio cannot be read or written."""
 
 
+class SceneNotFoundError(Exception):
+    """Raised when a scene read aloud is not in the caller's session."""
+
+
 class XpStoreError(Exception):
     """Raised when the learner's XP cannot be read or written."""

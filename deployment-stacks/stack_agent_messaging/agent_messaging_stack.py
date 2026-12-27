@@ -763,6 +763,14 @@ class AgentMessagingStack(Stack):
             authorizer=authorizer,
         )
 
+        read_aloud_res = chat_res.add_resource("read-aloud")
+        read_aloud_res.add_method(
+            "POST",
+            messaging_integration,
+            authorization_type=apigw.AuthorizationType.COGNITO,
+            authorizer=authorizer,
+        )
+
         history_res = chat_res.add_resource("history")
         history_res.add_method(
             "GET",
