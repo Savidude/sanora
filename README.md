@@ -276,7 +276,7 @@ and a user cannot see another user's sessions.
 | `POST` | `/api/v1/daily/chat/clarify` | Answers a question about the review of one message (`message_id`) |
 | `GET` | `/api/v1/daily/chat/history?session_id=…` | Rebuilds a session's conversation |
 | `GET` | `/api/v1/daily/chat/audio?session_id=…&message_id=…` | The narration of one Tutor message: a temporary MP3 link, or `pending` while it is being made |
-| `GET` | `/api/v1/xp` | The caller's total XP |
+| `GET` | `/api/v1/xp` | The caller's total XP and level |
 | `GET` | `/health` | Health check |
 
 ### Starting a session
@@ -344,10 +344,20 @@ until its story message has been produced. To recover:
 
 ### Experience points (XP)
 
-`/advance` returns what the learner's message earned and their new total, for example
-`"xp": {"earned": 8, "total": 123}`. It is null on `/initialize`, or if awarding failed,
-which never stops the story. `/history` gives the same amount as `xp_earned` on the
-Tutor message that follows the learner's, and `GET /api/v1/xp` returns the total.
+`/advance` returns what the learner's message earned, their new total and their level:
+
+```json
+"xp": {
+  "earned": 8,
+  "total": 153,
+  "level": { "number": 3, "xp_into_level": 3, "xp_for_next_level": 150 },
+  "leveled_up": true
+}
+```
+
+`xp` is null on `/initialize`, or if awarding failed, which never stops the story.
+`/history` gives the same amount as `xp_earned` on the Tutor message that follows the
+learner's, and `GET /api/v1/xp` returns `total` and `level`.
 
 `XP = 2 × different words (at most 12) × accuracy`, with halves rounded up:
 
@@ -364,6 +374,12 @@ The rules are in `v1/service/xp/rules.py`. `learner-xp-table` holds each learner
 `TOTAL`, an `AWARD#<message_id>` for each paid message, and a
 `MESSAGE#<story_id>#<hash>` for each text that has earned XP in a story. All three are
 written in one transaction.
+
+**Levels:** everyone starts at level 1, and going from level N to N + 1 costs `50 × N` XP,
+so level 2 starts at 50 XP in total, level 3 at 150 and level 10 at 2,250. There is no
+highest level. `leveled_up` is true only on the message that reached the level. Levels are
+worked out from the total in `v1/service/xp/levels.py` and never stored, so changing the
+curve changes everyone's level at once, and making it harder demotes people.
 
 ### Clarifying feedback
 

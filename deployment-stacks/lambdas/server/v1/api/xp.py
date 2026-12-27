@@ -15,7 +15,7 @@ async def get_xp(
     user_sub: str = Depends(get_cognito_sub),
     store: XpStore = Depends(xp_store),
 ) -> XpTotal:
-    """Return the caller's total XP, 0 if they have not earned any."""
+    """Return the caller's total XP and level: 0 XP and level 1 if new."""
     try:
         return XpTotal(total=store.total(user_sub))
     except XpStoreError as error:
