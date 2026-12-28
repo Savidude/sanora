@@ -158,14 +158,17 @@ class Review(BaseModel):
     feedback: str | None = Field(min_length=1)
     error_details: ErrorDetails | None
     message_en: str = Field(min_length=1)
+    # The whole message in correct Finnish, read aloud when the learner listens
+    # to the finished story. `error_details` only has the mistaken sentences.
+    corrected_message: str = Field(min_length=1)
 
-    @field_validator("message_en")
+    @field_validator("message_en", "corrected_message")
     @classmethod
-    def validate_message_en(cls, value: str) -> str:
-        """Reject a blank English message."""
+    def validate_whole_message(cls, value: str) -> str:
+        """Reject a blank version of the learner's message."""
         value = value.strip()
         if not value:
-            raise ValueError("message_en must not be blank")
+            raise ValueError("the whole message must not be blank")
         return value
 
     @property

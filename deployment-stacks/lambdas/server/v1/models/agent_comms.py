@@ -87,10 +87,13 @@ class DailyTutorResponse(PublicTutorResponse):
     # For the learner message this responds to; None if there was none, or if
     # awarding XP failed.
     xp: XpAward | None = None
+    # Set on the last message: until when the story can be listened to. None
+    # while the story goes on, or if it cannot be listened to.
+    replay_until: datetime | None = None
 
 
 class DailyNarrationResponse(BaseModel):
-    """Where the audio of one Tutor message stands.
+    """Where the audio of one message stands.
 
     `ready` comes with a temporary link to the MP3, `pending` means it is
     still being made (ask again shortly), and `unavailable` means it could
@@ -139,3 +142,6 @@ class DailyHistoryResponse(BaseModel):
 
     session_id: str
     messages: list[HistoryMessage]
+    # Until when the story can be listened to. None if it is not complete, was
+    # started too long ago, or has a message that cannot be read aloud.
+    replay_until: datetime | None = None

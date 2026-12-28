@@ -230,6 +230,8 @@ class ConversationHistory:
                 & Key("SK").begins_with(MESSAGE_SK_PREFIX)
             ),
             "ScanIndexForward": True,
+            # `/advance` reads the history straight after writing to it.
+            "ConsistentRead": True,
         }
         items: list[dict[str, Any]] = []
         try:

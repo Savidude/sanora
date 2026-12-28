@@ -44,6 +44,7 @@ HINTS = [
 ]
 REVIEW = Review(
     message_en="I open the letter.",
+    corrected_message="Avaan kirjeen.",
     translation_en="I open the letter.",
     feedback="Great!",
     error_details=None,
@@ -411,6 +412,7 @@ def test_checkpoints_restore_every_tutor_type(agent, evaluator, monkeypatch):
     )
     minor_review = Review(
         message_en="I open the letter.",
+        corrected_message="Avaan kirjeen.",
         translation_en=None,
         feedback="Almost!",
         error_details=ErrorDetails(

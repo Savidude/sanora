@@ -1,6 +1,7 @@
-"""Lambda handler that reads one Tutor message aloud.
+"""Lambda handler that reads one message aloud.
 
-The messaging Lambda invokes it asynchronously after each new scene with a
+The messaging Lambda invokes it asynchronously after each new scene,
+and for a learner's reply when they listen to the finished story, with a
 `sanora_contracts.NarrationRequest`. The audio goes to the narration audio
 bucket, and the message's narration status is marked `ready` or `failed`.
 """
@@ -44,7 +45,7 @@ def _synthesizer() -> GeminiSynthesizer:
 
 
 def handler(event: dict[str, Any], _context: Any) -> dict[str, str]:
-    """Make and store the audio of the Tutor message in `event`."""
+    """Make and store the audio of the message in `event`."""
     request = NarrationRequest.model_validate(event)
     narrator().narrate(request)
     return {"status": "ready", "message_id": request.message_id}

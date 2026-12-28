@@ -1,7 +1,8 @@
-"""What the messaging API and the narration worker share about scene narration.
+"""What the messaging API and the narration worker share about narration.
 
 The messaging Lambda starts the `narration-worker` Lambda with a
-`NarrationRequest` for each new Tutor message. Both keep narration items in
+`NarrationRequest` for each new Tutor message, and for each learner reply
+when the learner listens to the finished story. Both keep narration items in
 the narration table, in a partition per session
 (`session_partition_key(...)`), so the partition key alone ties every item to
 its learner:
@@ -29,6 +30,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 NarrationStatusValue = Literal["pending", "ready", "failed"]
+NarrationRole = Literal["tutor", "learner"]
 
 NARRATION_STATUS_SK_PREFIX = "NARRATION#"
 NARRATION_CAST_SK = "NARRATION_CAST"
@@ -36,14 +38,16 @@ NARRATION_RETENTION = timedelta(days=7)
 
 
 class NarrationRequest(BaseModel):
-    """The Tutor message the narration worker is asked to read aloud."""
+    """The message the narration worker is asked to read aloud."""
 
     model_config = ConfigDict(extra="forbid")
 
     user_sub: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
     message_id: str = Field(min_length=1)
-    # The Tutor's Finnish message as stored in the history: plain Finnish, or
+    # A learner's message is read as it is, by one voice of its own.
+    role: NarrationRole = "tutor"
+    # The learner's corrected message, or the Tutor's Finnish message as stored in the history: plain Finnish, or
     # for messages stored before annotations existed, with glosses inline.
     message: str = Field(min_length=1)
     # The English original, which helps tell who speaks and in what mood.

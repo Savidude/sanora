@@ -24,6 +24,7 @@ def test_request_needs_the_message_and_rejects_unknown_fields() -> None:
     )
 
     assert request.message_en is None
+    assert request.role == "tutor"
     with pytest.raises(ValidationError):
         NarrationRequest.model_validate({"user_sub": "u1", "session_id": "s1", "message_id": "m1"})
     with pytest.raises(ValidationError):

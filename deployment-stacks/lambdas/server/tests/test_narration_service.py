@@ -16,7 +16,22 @@ TUTOR_RESPONSE = {
 }
 MESSAGE = {"role": "tutor", "message_id": "m1", "tutor_response": TUTOR_RESPONSE}
 # What the worker is sent: the message as stored, glosses included.
-REQUEST = {**IDS, **TUTOR_RESPONSE}
+REQUEST = {**IDS, "role": "tutor", **TUTOR_RESPONSE}
+REPLY = {
+    "role": "user",
+    "message_id": "m1",
+    "message": "Avaan ovi.",
+    "response_review": {
+        "error_details": {"user_mistake": "Avaan ovi."},
+        "corrected_message": "Avaan oven.",
+    },
+}
+REPLY_REQUEST = {
+    **IDS,
+    "role": "learner",
+    "message": "Avaan oven.",
+    "message_en": None,
+}
 
 
 class FakeStore:
@@ -26,8 +41,12 @@ class FakeStore:
         self.cast = dict(cast or {})
         self.audio = {}
         self.events = []
+        self.started_at = NOW - timedelta(days=1)
 
-    def find_tutor_message(self, **ids):
+    def story_started_at(self, **_ids):
+        return self.started_at
+
+    def find_message(self, **ids):
         return (
             self.message
             if self.message and ids["message_id"] == self.message["message_id"]
@@ -188,6 +207,30 @@ def test_audio_is_unavailable_once_every_attempt_failed():
 def test_an_unknown_message_is_not_found():
     with pytest.raises(NarrationNotFoundError):
         _service(FakeStore(message=None)).status(**IDS)
+
+
+def test_a_replys_missing_audio_is_made_from_the_corrected_message():
+    store, started = FakeStore(message=REPLY), []
+
+    assert _service(store, started).status(**IDS).status == "pending"
+    assert started == [REPLY_REQUEST]
+
+
+@pytest.mark.parametrize("started_at", [NOW - timedelta(days=7), None])
+def test_a_reply_is_not_read_a_week_after_the_story_started(started_at):
+    store, started = FakeStore(message=REPLY), []
+    store.started_at = started_at
+
+    with pytest.raises(NarrationNotFoundError):
+        _service(store, started).status(**IDS)
+    assert started == []
+
+
+def test_a_reply_without_a_corrected_message_is_not_found():
+    old = {**REPLY, "response_review": {"error_details": {"user_mistake": "x"}}}
+
+    with pytest.raises(NarrationNotFoundError):
+        _service(FakeStore(message=old)).status(**IDS)
 
 
 # --- wiring ----------------------------------------------------------------

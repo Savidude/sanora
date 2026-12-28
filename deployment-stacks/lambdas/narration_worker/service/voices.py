@@ -8,6 +8,9 @@ from models.narration import NARRATOR, CastMember, Character
 # chosen in the listening test (examples/narration_spike).
 NARRATOR_VOICE = "Charon"
 
+# Reads the learner's own replies. Not in VOICE_POOL, so no character has it.
+LEARNER_VOICE = "Kore"
+
 # Gemini's prebuilt voices, grouped by how they tend to sound.
 VOICE_POOL: dict[tuple[str, str], list[str]] = {
     ("female", "young"): ["Leda", "Laomedeia", "Aoede"],

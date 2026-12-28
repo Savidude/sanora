@@ -164,7 +164,9 @@ runs on Lambda behind API Gateway, with a Cognito authorizer. It:
 - answers follow-up questions about feedback through Gemini directly (`/clarify`);
 - narrates each Tutor message in Finnish, with a voice per character and a tone
   for each line, using Gemini TTS (`/audio`). A `narration-worker` Lambda makes the
-  audio in the background as soon as the message is written;
+  audio in the background as soon as the message is written. It also reads the
+  learner's corrected replies when they [listen to a finished
+  story](#listening-to-a-finished-story);
 - awards experience points (XP) for learner messages and for reading scenes aloud (see
   [Experience points](#experience-points-xp)).
 
@@ -276,7 +278,7 @@ and a user cannot see another user's sessions.
 | `POST` | `/api/v1/daily/chat/clarify` | Answers a question about the review of one message (`message_id`) |
 | `POST` | `/api/v1/daily/chat/read-aloud` | Awards XP for a scene the learner has read aloud |
 | `GET` | `/api/v1/daily/chat/history?session_id=…` | Rebuilds a session's conversation |
-| `GET` | `/api/v1/daily/chat/audio?session_id=…&message_id=…` | The narration of one Tutor message: a temporary MP3 link, or `pending` while it is being made |
+| `GET` | `/api/v1/daily/chat/audio?session_id=…&message_id=…` | The narration of one message: a temporary MP3 link, or `pending` while it is being made |
 | `GET` | `/api/v1/xp` | The caller's total XP and level |
 | `GET` | `/health` | Health check |
 
@@ -320,7 +322,9 @@ Call `/advance` as soon as `/continue` returns. Each review contains:
 - `feedback`;
 - `translation_en` (only when the message is correct);
 - `error_details`: the mistake, corrections and an explanation. Null when the
-  message is correct.
+  message is correct;
+- `corrected_message`: the whole message in correct Finnish. `error_details` only
+  corrects the sentences with mistakes. Null on reviews stored before it existed.
 
 Both endpoints return `409 Conflict` when a request does not fit the current turn.
 The body's `detail.conflict` field says which case applies:
@@ -342,6 +346,23 @@ until its story message has been produced. To recover:
   conflict means the message was never reviewed, so send it to `/continue` again.
 - If `/advance` fails, call `/advance` again. It resumes the turn from the step that
   failed. On `advance_in_progress`, wait a few seconds and retry.
+
+### Listening to a finished story
+
+The learner can listen to a completed story from start to end: every Tutor message in
+the usual voices, and each of their replies, corrected, in a voice of its own. It works
+for 7 days from *starting* the story.
+
+- `/history`, and the `/advance` that ends the story, return `replay_until`: when
+  listening ends. It is null if the story is not complete, was started too long ago, or
+  has a message that can't be read, such as a mistake reviewed before
+  `corrected_message` existed.
+- The client plays the messages in order, asking `/audio` for each `message_id`.
+- A reply's audio is made the first time `/audio` is asked for it, so nothing is spent on
+  replies nobody listens to. The client asks two messages ahead, which gives it time to be
+  made. Once the 7 days have passed, `/audio` returns 404 for replies.
+
+The rules are in `v1/service/story_audio.py`.
 
 ### Experience points (XP)
 

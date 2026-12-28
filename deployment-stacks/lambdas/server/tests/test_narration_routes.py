@@ -1,5 +1,6 @@
 """Tests for the narration parts of the chat routes."""
 
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -9,6 +10,7 @@ from config.auth import get_cognito_sub
 from exceptions import NarrationNotFoundError, NarrationStoreError
 from main import app
 from v1.service.agent_communication import (
+    DailyReviewResult,
     DailySessionResult,
     agent_communication_service,
 )
@@ -71,6 +73,48 @@ def test_advance_returns_the_message_id_and_starts_narration(client):
             "tutor_response": TUTOR_RESPONSE,
         }
     ]
+
+
+def test_continue_returns_the_correction_without_narrating_it(client):
+    narration = FakeNarration()
+    review = {
+        "translation_en": "I open the door.",
+        "feedback": "Great!",
+        "error_details": None,
+        "corrected_message": "Avaan oven.",
+    }
+    result = DailyReviewResult(
+        session_id="s1", review_response={"response_review": review}, message_id="m2"
+    )
+    _use(narration, SimpleNamespace(continue_daily=lambda **_: result))
+
+    response = client.post(
+        "/api/v1/daily/chat/continue",
+        json={"session_id": "s1", "message": "Avaan oven."},
+    )
+
+    assert response.json()["response_review"]["corrected_message"] == "Avaan oven."
+    assert narration.prefetched == []
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_history_says_until_when_the_story_can_be_heard(client, complete):
+    started_at = datetime.now(UTC) - timedelta(days=1)
+    message = {
+        "role": "tutor",
+        "created_at": started_at.isoformat(),
+        "message_id": "m1",
+        "tutor_response": {**TUTOR_RESPONSE, "story_complete": complete},
+    }
+    _use(FakeNarration(), SimpleNamespace(get_daily_history=lambda **_: [message]))
+
+    response = client.get("/api/v1/daily/chat/history", params={"session_id": "s1"})
+
+    until = response.json()["replay_until"]
+    if complete:
+        assert datetime.fromisoformat(until) == started_at + timedelta(days=7)
+    else:
+        assert until is None
 
 
 def test_audio_returns_the_link_when_ready(client):

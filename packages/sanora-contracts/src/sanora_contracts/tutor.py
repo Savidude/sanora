@@ -48,12 +48,15 @@ class TutorErrorDetails(BaseModel):
 class TutorResponseReview(BaseModel):
     """Review of the learner's latest Finnish response.
 
-    `error_details` is None when the response is correct.
+    `error_details` is None when the response is correct. `corrected_message` is
+    the whole response in correct Finnish, while `error_details` only corrects
+    the sentences with mistakes. Reviews stored before it existed lack it.
     """
 
     translation_en: str | None = None
     feedback: str = Field(min_length=1)
     error_details: TutorErrorDetails | None = None
+    corrected_message: str | None = None
 
 
 class TutorReviewResponse(BaseModel):

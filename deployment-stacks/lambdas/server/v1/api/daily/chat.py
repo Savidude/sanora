@@ -37,8 +37,10 @@ from v1.service.agent_communication import (
     DailySessionResult,
     agent_communication_service,
 )
+from v1.service.conversation_history import utc_now
 from v1.service.narration.service import NarrationService, narration_service
 from v1.service.read_aloud import ReadAloudService, read_aloud_service
+from v1.service.story_audio import replay_until
 
 chat_router = APIRouter(prefix="/daily/chat", tags=["daily"])
 
@@ -93,6 +95,7 @@ def _tutor_response(
             "session_id": result.session_id,
             "message_id": result.message_id,
             "xp": result.xp,
+            "replay_until": result.replay_until,
         }
     )
 
@@ -234,7 +237,11 @@ async def get_daily_history(
         raise HTTPException(status_code=503, detail=str(error)) from error
 
     return DailyHistoryResponse.model_validate(
-        {"session_id": session_id, "messages": messages}
+        {
+            "session_id": session_id,
+            "messages": messages,
+            "replay_until": replay_until(messages, utc_now()),
+        }
     )
 
 
@@ -245,11 +252,16 @@ async def get_daily_audio(
     user_sub: str = Depends(get_cognito_sub),
     narration: NarrationService = Depends(narration_service),
 ) -> DailyNarrationResponse:
-    """Return the audio of one Tutor message in a daily session owned by the caller.
+    """Return the audio of one message in a daily session owned by the caller.
 
-    `message_id` is the ID returned by `/initialize` and `/advance` (and listed
-    by `/history`). The audio is made in the background, so the answer may be
-    `pending`: ask again in a couple of seconds. Works for completed stories too.
+    `message_id` is the ID returned by `/initialize`, `/continue` and `/advance`
+    (and listed by `/history`). The audio is made in the background, so the
+    answer may be `pending`: ask again in a couple of seconds. Works for completed
+    stories too.
+
+    A learner's message is read corrected. Its audio is made the first time it is
+    asked for, and only within a week of starting the story; after that the answer
+    is 404.
     """
     try:
         result = narration.status(

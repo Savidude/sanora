@@ -1,9 +1,11 @@
-"""Scene narration: starting the worker and telling the client where the audio is.
+"""Narration: starting the worker and telling the client where the audio is.
 
 When the Tutor writes a scene (`/initialize`, `/advance`), `prefetch` claims
 the message and starts the `narration-worker` Lambda without waiting for it
 (see `deployment-stacks/lambdas/narration_worker`). Making the audio takes
 15-20 seconds, so it is usually ready by the time the learner presses play.
+A learner's reply is read only when they listen to the finished story, which many
+never do, so its audio is not made until the client asks for it.
 
 `status` answers the client's `GET /audio`: a link when the audio is ready,
 `pending` while it is being made, and `unavailable` once every attempt failed.
@@ -24,7 +26,9 @@ from typing import Any, Literal
 from sanora_contracts import NarrationRequest
 
 from exceptions import NarrationNotFoundError, NarrationStoreError
+from v1.service.conversation_history import TUTOR_ROLE
 from v1.service.narration.store import NarrationStore
+from v1.service.story_audio import listening_ends_at, reply_text
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +53,7 @@ class NarrationResult:
 
 
 class NarrationService:
-    """Starts and tracks the narration of Tutor messages."""
+    """Starts and tracks the narration of Tutor messages and learner replies."""
 
     def __init__(
         self,
@@ -114,8 +118,8 @@ class NarrationService:
     ) -> NarrationResult:
         """Return the audio link, or say it is still being made or unavailable.
 
-        Raises NarrationNotFoundError if the message is not a Tutor message in
-        the caller's session.
+        Raises NarrationNotFoundError if the message is not in the caller's
+        session, or is a learner message that can no longer be read aloud.
         """
         now = self.clock()
         ids = {"user_sub": user_sub, "session_id": session_id, "message_id": message_id}
@@ -141,20 +145,41 @@ class NarrationService:
             return NarrationResult(status="unavailable")
 
         # The worker needs the message's text, which also proves the message
-        # is a Tutor message in the caller's session.
-        message = self.store.find_tutor_message(**ids)
+        # is in the caller's session.
+        message = self.store.find_message(**ids)
         if message is None:
             raise NarrationNotFoundError("That message has no narration")
+        reply = (
+            None
+            if message.get("role") == TUTOR_ROLE
+            else self._reply_to_narrate(message, user_sub, session_id, now)
+        )
 
         try:
             self._launch(
-                _request(
+                _reply_request(user_sub, session_id, message_id, reply)
+                if reply is not None
+                else _request(
                     user_sub, session_id, message_id, message.get("tutor_response") or {}
                 )
             )
         except Exception:
             logger.exception("Failed to restart narration for message %s", message_id)
         return NarrationResult(status="pending")
+
+    def _reply_to_narrate(
+        self, message: dict[str, Any], user_sub: str, session_id: str, now: datetime
+    ) -> str:
+        """The learner's corrected message, if the story can still be listened to."""
+        text = reply_text(message.get("message") or "", message.get("response_review"))
+        if text is None:
+            raise NarrationNotFoundError("That message has no narration")
+        started_at = self.store.story_started_at(
+            user_sub=user_sub, session_id=session_id
+        )
+        if started_at is None or now >= listening_ends_at(started_at):
+            raise NarrationNotFoundError("That story can no longer be listened to")
+        return text
 
 
 def _request(
@@ -167,6 +192,18 @@ def _request(
         message_id=message_id,
         message=str(tutor_response.get("message") or ""),
         message_en=tutor_response.get("message_en") or None,
+    )
+
+
+def _reply_request(
+    user_sub: str, session_id: str, message_id: str, text: str
+) -> NarrationRequest:
+    return NarrationRequest(
+        user_sub=user_sub,
+        session_id=session_id,
+        message_id=message_id,
+        role="learner",
+        message=text,
     )
 
 

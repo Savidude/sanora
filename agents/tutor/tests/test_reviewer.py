@@ -31,6 +31,7 @@ REVIEW_WITH_RESULT = (
 def _fields(**overrides) -> dict:
     fields = {
         "message_en": MESSAGE_EN,
+        "corrected_message": "Autan laulajaa ensin. Sitten autan Maisaa.",
         "translation_en": None,
         "feedback": "Just check the spelling of the name.",
         "error_details": ErrorDetails(
@@ -71,10 +72,11 @@ def test_story_gets_the_whole_message_when_it_is_correct(monkeypatch):
     assert update["messages_english"] == [HumanMessage(content=MESSAGE_EN)]
 
 
-@pytest.mark.parametrize("message_en", [None, "", "   "])
-def test_a_review_needs_the_message_in_english(message_en):
+@pytest.mark.parametrize("field", ["message_en", "corrected_message"])
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_a_review_needs_the_whole_message_in_both_languages(field, value):
     with pytest.raises(ValidationError):
-        Review(**_fields(message_en=message_en))
+        Review(**_fields(**{field: value}))
 
 
 def test_a_review_is_either_correct_or_has_error_details():
@@ -89,14 +91,18 @@ def test_reviews_saved_with_a_result_still_load():
 
     assert isinstance(loaded, Review)
     assert loaded.message_en == "I open the letter."
-    assert isinstance(loaded.error_details, ErrorDetails)
+    # Not validated, as it lacks `corrected_message`, but the scorer and the API
+    # only need these.
     assert not loaded.is_correct
-    assert "result" not in loaded.model_dump()
+    dumped = loaded.model_dump(mode="json")
+    assert dumped["error_details"]["user_mistake"] == "Avaan kirje."
+    assert "result" not in dumped
 
 
-def test_reviews_saved_before_message_en_existed_still_load():
+@pytest.mark.parametrize("field", ["message_en", "corrected_message"])
+def test_reviews_saved_before_a_field_existed_still_load(field):
     old = _fields()
-    del old["message_en"]
+    del old[field]
     serde = checkpoint_serde()
 
     loaded = serde.loads_typed(serde.dumps_typed(Review.model_construct(**old)))

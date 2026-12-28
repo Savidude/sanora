@@ -15,12 +15,14 @@ from tutor.nodes.severity import severity
 
 CORRECT = Review(
     message_en="I open the letter.",
+    corrected_message="Avaan kirjeen.",
     translation_en="I open the letter.",
     feedback="Great!",
     error_details=None,
 )
 MISTAKE = Review(
     message_en="I wait. I open the letter.",
+    corrected_message="Odotan. Avaan kirjeen.",
     translation_en=None,
     feedback="Almost!",
     error_details=ErrorDetails(

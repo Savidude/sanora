@@ -33,6 +33,7 @@ from v1.service.conversation_history import (
     utc_now,
 )
 from v1.service.session_registry import SessionRegistry
+from v1.service.story_audio import replay_until
 from v1.service.xp.rules import effective_severity, is_unrelated, message_xp
 from v1.service.xp.store import XpStore
 
@@ -52,6 +53,8 @@ class DailySessionResult:
     message_id: str | None = None
     # What the learner's message earned; None if there was none or awarding failed.
     xp: XpAward | None = None
+    # Until when the finished story can be listened to; None if it cannot be.
+    replay_until: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -330,7 +333,27 @@ class AgentCommunicationService:
             tutor_response=tutor_response,
             message_id=message_id,
             xp=xp,
+            replay_until=(
+                self._replay_until(user_sub, session_id)
+                if tutor_response["story_complete"]
+                else None
+            ),
         )
+
+    def _replay_until(self, user_sub: str, session_id: str) -> datetime | None:
+        """Until when the story that just ended can be listened to.
+
+        The story has already ended by the time this runs, so any failure is
+        logged and gives None. The client can still ask for the history later.
+        """
+        try:
+            messages = self.conversation_history.get_history(
+                user_sub=user_sub, session_id=session_id
+            )
+            return replay_until(messages, utc_now())
+        except Exception:
+            logger.exception("Failed to check the story audio of %s", session_id)
+            return None
 
     def _award_xp(
         self,

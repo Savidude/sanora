@@ -2,7 +2,8 @@
 
 The `narration-worker` Lambda turns one Tutor message into spoken Finnish. Each
 character gets their own voice, and every line is read in a mood that fits the
-moment. The result is an MP3 in the narration audio bucket. The learner presses
+moment. It also reads the learner's own replies, corrected, in one voice kept
+for them (see [Learner replies](#learner-replies)). The result is an MP3 in the narration audio bucket. The learner presses
 play in the frontend and hears the scene as it appears on screen, minus the
 English hints.
 
@@ -10,6 +11,7 @@ The worker runs in the background. It never answers a learner directly, and
 nothing waits for it to finish. Making one scene's audio takes about 15–20
 seconds. The messaging Lambda therefore starts the worker as soon as the Tutor
 writes a scene, so the audio is usually ready before the learner asks for it.
+Replies are only made when asked for, as many learners never listen to them.
 
 - [Where it fits](#where-it-fits)
 - [The request](#the-request)
@@ -80,7 +82,8 @@ sent by the messaging Lambda as JSON:
 |---|---|
 | `user_sub`, `session_id` | The learner and the session. Together they name the DynamoDB partition and the S3 folder. |
 | `message_id` | The Tutor message, as `record_turn` stored it. |
-| `message` | The Finnish message as stored in the history. It is plain Finnish, except on messages stored before annotations existed, which have the **glosses inline**. The worker strips those itself. |
+| `role` | `tutor` (the default) for a scene, or `learner` for a learner's reply. |
+| `message` | For a learner's reply, the whole message corrected. For a scene, the Finnish message as stored in the history. It is plain Finnish, except on messages stored before annotations existed, which have the **glosses inline**. The worker strips those itself. |
 | `message_en` | The English original, if the Tutor produced one. It only helps the script model tell who speaks and how. It is never read aloud. |
 
 The model rejects unknown fields and empty IDs or messages. A bad event fails
@@ -92,6 +95,15 @@ as stale (see [Failures and retries](#failures-and-retries)).
 
 [`main.handler`](main.py) validates the event and calls
 [`Narrator.narrate`](service/narrator.py), which runs these steps in order.
+
+### Learner replies
+
+When the learner listens to a finished story, their replies are read too. The
+messaging Lambda sends each one with `role: "learner"` the first time the client
+asks for its audio. The reply is a single line in `LEARNER_VOICE`
+([`service/voices.py`](service/voices.py)), which neither the narrator nor any
+character uses. Steps 1–4 are therefore skipped: there are no glosses, no
+script and no cast. Synthesis, encoding, storage and retries are the same.
 
 ### 1. Strip the glosses
 

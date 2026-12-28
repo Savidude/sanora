@@ -128,3 +128,21 @@ def test_a_message_that_is_only_glosses_fails():
         _narrator(store).narrate(REQUEST.model_copy(update={"message": "[[hi]] (hi)"}))
 
     assert store.status == "failed"
+
+
+def test_a_learners_reply_is_one_line_in_its_own_voice(fake_pipeline):
+    store, synthesizer = FakeStore(), FakeSynthesizer()
+    reply = REQUEST.model_copy(
+        update={"role": "learner", "message": "Avaan oven.", "message_en": None}
+    )
+
+    _narrator(store, synthesizer).narrate(reply)
+
+    ((lines, voices),) = synthesizer.calls
+    assert [line.text for line in lines] == ["Avaan oven."]
+    assert voices == {lines[0].speaker: "Kore"}
+    # No script was written and no character was cast.
+    assert fake_pipeline == {}
+    assert store.cast == {}
+    assert store.audio == {"narration/u1/s1/m1.mp3": b"mp3:wav"}
+    assert store.status == "ready"

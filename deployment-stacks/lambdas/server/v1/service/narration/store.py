@@ -6,7 +6,7 @@ session. Every write pushes an item's expiry a week ahead. The layout is shared
 with the narration worker, which marks messages ready or failed; see
 `sanora_contracts.narration`.
 
-The Tutor messages themselves are read from the conversation history table.
+The messages themselves are read from the conversation history table.
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ from sanora_contracts import (
 from exceptions import NarrationStoreError
 from v1.service.conversation_history import (
     MESSAGE_SK_PREFIX,
-    TUTOR_ROLE,
     history_partition_key,
 )
 
@@ -66,20 +65,18 @@ class NarrationStore:
         self.s3 = s3_client
         self.bucket = bucket
 
-    # --- The Tutor message --------------------------------------------------
+    # --- The message --------------------------------------------------------
 
-    def find_tutor_message(
+    def find_message(
         self, *, user_sub: str, session_id: str, message_id: str
     ) -> dict[str, Any] | None:
-        """Return the caller's Tutor message with this ID, or None."""
+        """Return the caller's Tutor or learner message with this ID, or None."""
         query: dict[str, Any] = {
             "KeyConditionExpression": (
                 Key("PK").eq(history_partition_key(user_sub, session_id))
                 & Key("SK").begins_with(MESSAGE_SK_PREFIX)
             ),
-            "FilterExpression": (
-                Attr("message_id").eq(message_id) & Attr("role").eq(TUTOR_ROLE)
-            ),
+            "FilterExpression": Attr("message_id").eq(message_id),
         }
         try:
             while True:
@@ -91,7 +88,22 @@ class NarrationStore:
                     return None
                 query["ExclusiveStartKey"] = last_key
         except (ClientError, BotoCoreError) as error:
-            raise NarrationStoreError("Failed to read the Tutor message") from error
+            raise NarrationStoreError("Failed to read the message") from error
+
+    def story_started_at(self, *, user_sub: str, session_id: str) -> datetime | None:
+        """When the session's opening message was written, or None if there is none."""
+        try:
+            items = self.history_table.query(
+                KeyConditionExpression=(
+                    Key("PK").eq(history_partition_key(user_sub, session_id))
+                    & Key("SK").begins_with(MESSAGE_SK_PREFIX)
+                ),
+                ScanIndexForward=True,
+                Limit=1,
+            ).get("Items", [])
+        except (ClientError, BotoCoreError) as error:
+            raise NarrationStoreError("Failed to read the story's start") from error
+        return datetime.fromisoformat(items[0]["created_at"]) if items else None
 
     # --- Status -------------------------------------------------------------
 
