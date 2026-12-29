@@ -43,6 +43,14 @@ class AgentsStack(Stack):
             removal_policy=RemovalPolicy.DESTROY,
         )
 
+        # Created by hand before the deploy (see README). A secret created here would
+        # start with a random value, and both agents would fail until it was replaced.
+        anthropic_api_key_secret = secretsmanager.Secret.from_secret_name_v2(
+            self,
+            shared_values.secret_manager_anthropic_api_key_name,
+            shared_values.secret_manager_anthropic_api_key_name,
+        )
+
         # Holds the LangSmith API key used to trace the tutor; set its value
         # after deploy (see README).
         langsmith_api_key_secret = secretsmanager.Secret(
@@ -56,6 +64,7 @@ class AgentsStack(Stack):
         agent_execution_role, ecr_pull_policy = self._create_agent_execution_resources(
             shared_values=shared_values,
             gemini_secret=gemini_agent_key_secret,
+            anthropic_secret=anthropic_api_key_secret,
             langsmith_secret=langsmith_api_key_secret,
             story_designer_image=story_designer_image,
             tutor_agent_image=tutor_agent_image,
@@ -66,6 +75,7 @@ class AgentsStack(Stack):
             image=story_designer_image,
             execution_role=agent_execution_role,
             gemini_secret=gemini_agent_key_secret,
+            anthropic_secret=anthropic_api_key_secret,
             ecr_pull_policy=ecr_pull_policy,
             ssm_paths=ssm_paths,
             shared_values=shared_values,
@@ -74,6 +84,7 @@ class AgentsStack(Stack):
             image=tutor_agent_image,
             execution_role=agent_execution_role,
             gemini_secret=gemini_agent_key_secret,
+            anthropic_secret=anthropic_api_key_secret,
             langsmith_secret=langsmith_api_key_secret,
             ecr_pull_policy=ecr_pull_policy,
             ssm_paths=ssm_paths,
@@ -146,6 +157,7 @@ class AgentsStack(Stack):
         self,
         shared_values: SharedValues,
         gemini_secret: secretsmanager.Secret,
+        anthropic_secret: secretsmanager.ISecret,
         langsmith_secret: secretsmanager.Secret,
         story_designer_image: ecr_assets.DockerImageAsset,
         tutor_agent_image: ecr_assets.DockerImageAsset,
@@ -184,6 +196,7 @@ class AgentsStack(Stack):
         for statement in custom_policy_statements:
             agent_execution_role.add_to_policy(statement)
         gemini_secret.grant_read(agent_execution_role)
+        anthropic_secret.grant_read(agent_execution_role)
         langsmith_secret.grant_read(agent_execution_role)
 
         ecr_pull_policy = iam.Policy(
@@ -214,6 +227,7 @@ class AgentsStack(Stack):
         image: ecr_assets.DockerImageAsset,
         execution_role: iam.Role,
         gemini_secret: secretsmanager.Secret,
+        anthropic_secret: secretsmanager.ISecret,
         ecr_pull_policy: iam.Policy,
         ssm_paths: SSMParameterPaths,
         shared_values: SharedValues,
@@ -234,6 +248,7 @@ class AgentsStack(Stack):
             role_arn=execution_role.role_arn,
             environment_variables={
                 "GEMINI_API_KEY_SECRET_ARN": gemini_secret.secret_arn,
+                "ANTHROPIC_API_KEY_SECRET_ARN": anthropic_secret.secret_name,
                 "WIND_DOWN_GRAMMAR_CONCEPT_THRESHOLD": "3",
                 "WIND_DOWN_TURN_LIMIT": "3",
                 "MAX_STORY_TURNS": "30",
@@ -276,6 +291,7 @@ class AgentsStack(Stack):
         image: ecr_assets.DockerImageAsset,
         execution_role: iam.Role,
         gemini_secret: secretsmanager.Secret,
+        anthropic_secret: secretsmanager.ISecret,
         langsmith_secret: secretsmanager.Secret,
         ecr_pull_policy: iam.Policy,
         ssm_paths: SSMParameterPaths,
@@ -298,6 +314,7 @@ class AgentsStack(Stack):
             role_arn=execution_role.role_arn,
             environment_variables={
                 "GEMINI_API_KEY_SECRET_ARN": gemini_secret.secret_arn,
+                "ANTHROPIC_API_KEY_SECRET_ARN": anthropic_secret.secret_name,
                 "TUTOR_CHECKPOINT_TABLE_NAME": checkpoint_table.table_name,
                 "LANGSMITH_API_KEY_SECRET_ARN": langsmith_secret.secret_arn,
                 "LANGSMITH_TRACING": "true",

@@ -22,6 +22,7 @@ dependencies = [
     "sanora-contracts",
     "typing-extensions>=4.0",
     "aws-opentelemetry-distro>=0.18.0",
+    "langchain-anthropic>=1.9.3",
 ]
 
 [tool.uv.sources]

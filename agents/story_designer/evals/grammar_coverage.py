@@ -4,10 +4,10 @@ Runs the full story designer graph on a fixed set of openings and reports, per s
 the number of turns, the turn wind-down started at, and which grammar concepts were
 covered. Compare runs before and after a change to see its effect on coverage and length.
 
-This calls Bedrock and Gemini for real, so each run costs money.
+This calls Bedrock, Gemini and the Anthropic API for real, so each run costs money.
 
 Usage (from the agents/ folder):
-    GEMINI_API_KEY_SECRET_ARN=GeminiApiKey \
+    GEMINI_API_KEY_SECRET_ARN=GeminiApiKey ANTHROPIC_API_KEY_SECRET_ARN=AnthropicApiKey \
     python -m story_designer.evals.grammar_coverage --label baseline --runs 2 \
         --out /path/to/results.json
 """
@@ -48,19 +48,19 @@ SECOND_PERSON_OPENINGS = [
 ]
 
 
-def _load_gemini_api_key() -> None:
-    """Put the Gemini key in the environment from Secrets Manager, without printing it."""
-    secret_id = os.getenv("GEMINI_API_KEY_SECRET_ARN")
-    if os.getenv("GEMINI_API_KEY") or not secret_id:
+def _load_api_key(env_name: str) -> None:
+    """Put an API key in the environment from Secrets Manager, without printing it."""
+    secret_id = os.getenv(f"{env_name}_SECRET_ARN")
+    if os.getenv(env_name) or not secret_id:
         return
     secret = boto3.client("secretsmanager").get_secret_value(SecretId=secret_id)
     value = secret["SecretString"]
     try:
         parsed = json.loads(value)
     except json.JSONDecodeError:
-        os.environ["GEMINI_API_KEY"] = value
+        os.environ[env_name] = value
     else:
-        os.environ["GEMINI_API_KEY"] = parsed.get("GEMINI_API_KEY") or parsed["api_key"]
+        os.environ[env_name] = parsed.get(env_name) or parsed["api_key"]
 
 
 def _run_story(opening: str) -> dict:
@@ -149,7 +149,8 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    _load_gemini_api_key()
+    _load_api_key("GEMINI_API_KEY")
+    _load_api_key("ANTHROPIC_API_KEY")
     base = SECOND_PERSON_OPENINGS if args.person == "second" else OPENINGS
     openings = [o for o in base for _ in range(args.runs)]
     with ThreadPoolExecutor(max_workers=args.workers) as pool:

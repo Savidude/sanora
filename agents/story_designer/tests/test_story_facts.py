@@ -121,11 +121,22 @@ def test_summarizer_stores_the_summary_and_merges_the_facts(monkeypatch):
             assert "Lisa: hairdresser at the salon" in messages[1].content
             return returned
 
-    monkeypatch.setattr(summarizer_module, "ChatBedrockConverse", lambda **kw: FakeLlm())
+    client_settings = {}
+
+    def fake_client(**kwargs):
+        client_settings.update(kwargs)
+        return FakeLlm()
+
+    monkeypatch.setattr(summarizer_module, "ChatAnthropic", fake_client)
     result = summarizer_module.summarizer(
         _state(story_lines=["--- x ---", "Narrator: Hi.", "Protagonist: Hello."])
     )
 
+    assert client_settings == {
+        "model": "claude-haiku-5-5",
+        "max_tokens": 8192,
+        "output_config": {"effort": "high"},
+    }
     assert result["turn_summaries"][3].event == "Lisa offers to drive."
     assert result["story_facts"].cast[0].role == "hairdresser at the salon"
     assert result["story_facts"].facts == ["The roads are closed."]

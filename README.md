@@ -79,7 +79,7 @@ initialise_story
 | Protagonist (stands in for the learner) | Amazon Nova Micro (Bedrock) |
 | Grammar inspector | `gemini-3.1-flash-lite-preview` |
 | Consistency checker | Qwen3 235B (Bedrock) |
-| Turn summarizer | Claude Haiku 4.5 (Bedrock) |
+| Turn summarizer | Claude Haiku 5.5 (Anthropic API) |
 | Title | Amazon Nova Micro (Bedrock) |
 
 A few safeguards keep the stories coherent:
@@ -140,9 +140,9 @@ advance:   state_evaluator ─┬─► facilitator ─────────�
 |---|---|---|
 | `reviewer` | Gemini 3.8 Flash | Checks the learner's Finnish and gives corrections and explanations. Also puts the learner's whole message into English, which the story continues from |
 | `state_evaluator` | Amazon Nova 2 Lite | Decides whether the learner chose the story's expected action |
-| `facilitator` | Claude Haiku 4.5 | Narrates the next event in English and asks for the next decision |
+| `facilitator` | Claude Haiku 5.5 | Narrates the next event in English and asks for the next decision |
 | `force_decision_gate` | none (a fixed rule) | After `TUTOR_NUDGES_BEFORE_FORCE` nudges (default 2), completes the expected action for the learner so the story never gets stuck |
-| `fallback_facilitator` | Claude Haiku 4.5 | Writes a nudge, a small in-story obstacle that steers toward the expected action, or the narration when the action is forced |
+| `fallback_facilitator` | Claude Haiku 5.5 | Writes a nudge, a small in-story obstacle that steers toward the expected action, or the narration when the action is forced |
 | `nudge_checker` | GPT-OSS 120B | Checks a nudge against the rest of the story, which its writer does not see. A nudge that conflicts with a later event is rewritten once; if that also fails, only its question is shown |
 | `story_ending` | none | Shows the Story Designer's ending after the last decision |
 | `translator` | Gemini 3.5 Flash Lite | Translates the English narration into plain A1 Finnish. A translation too short to cover the whole message is tried again, the last time with Gemini 3.8 Flash |
@@ -200,11 +200,13 @@ runs on Lambda behind API Gateway, with a Cognito authorizer. It:
 │  story-designer Lambda ─┬───► AgentCore: Story Designer runtime            │
 │                         └───► DynamoDB stories + S3 stories                │
 │                                                                            │
-│  Secrets Manager: GeminiApiKey, LangSmithApiKey                            │
+│  Secrets Manager: GeminiApiKey, AnthropicApiKey, LangSmithApiKey           │
 │  SSM Parameter Store: /sanora/* (shared config across stacks)              │
-│  Bedrock: Nova, Claude Haiku, gpt-oss, Qwen3 models                        │
+│  Bedrock: Nova, gpt-oss, Qwen3 models                                      │
 │  Gemini API (outside AWS): reviewer, translator, inspector, /clarify,      │
 │                            narration                                       │
+│  Anthropic API (outside AWS): Claude Haiku 5.5 for the facilitator, nudges │
+│                            and story summaries                             │
 └────────────────────────────────────────────────────────────────────────────┘
 
 GitHub Actions (push to main) ─► cdk deploy AgentsStack ─► AgentMessagingStack ─► FrontendStack
@@ -488,7 +490,7 @@ When the server runs locally, interactive API docs are at `/docs` (Swagger UI) a
 ### Prerequisites
 
 - An AWS account with Bedrock AgentCore available, and Bedrock model access for
-  Amazon Nova (Micro, 2 Lite), Claude Haiku 4.5, OpenAI gpt-oss-120b and Qwen3 235B. The stacks
+  Amazon Nova (Micro, 2 Lite), OpenAI gpt-oss-120b and Qwen3 235B. The stacks
   are built for `eu-central-1`: several clients and the `eu.*` model IDs assume that
   region.
 - The AWS CLI, configured with credentials.
@@ -535,6 +537,12 @@ export CDK_DEFAULT_REGION="eu-central-1"
 
 pip install -r requirements.txt
 cdk bootstrap aws://$ACCOUNT_ID/$CDK_DEFAULT_REGION   # first time only
+
+# First time only. AgentsStack uses this secret but does not create it, and both
+# agents fail without it.
+aws secretsmanager create-secret --name AnthropicApiKey \
+  --secret-string "your-anthropic-api-key" --region $CDK_DEFAULT_REGION
+
 cdk deploy AgentsStack
 ```
 
@@ -543,8 +551,9 @@ creates both AgentCore runtimes.
 
 ### Step 3: Store the API keys
 
-The runtimes read the Gemini key from Secrets Manager when they start. The secret
-can hold either the plain key or JSON with a `GEMINI_API_KEY` or `api_key` field.
+The runtimes read the Gemini and Anthropic keys from Secrets Manager when they start.
+Each secret can hold either the plain key or JSON with an `api_key` field, or one named
+`GEMINI_API_KEY` or `ANTHROPIC_API_KEY`. The Anthropic key was stored in Step 2.
 
 ```bash
 aws secretsmanager put-secret-value --secret-id GeminiApiKey \
@@ -631,7 +640,7 @@ The agents are a [uv](https://docs.astral.sh/uv/) project. From `agents/`:
 
 ```bash
 uv sync
-cp .env.example .env    # AWS credentials, GEMINI_API_KEY, optional LangSmith settings
+cp .env.example .env    # AWS credentials, GEMINI_API_KEY, ANTHROPIC_API_KEY, optional LangSmith settings
 ```
 
 To run both graphs in LangGraph Studio:
@@ -641,8 +650,9 @@ uv run --with "langgraph-cli[inmem]" langgraph dev
 ```
 
 In `langgraph dev`, the Tutor graph runs without the DynamoDB checkpointer. Locally
-the agents read `GEMINI_API_KEY` directly. In AWS they get only
-`GEMINI_API_KEY_SECRET_ARN` and fetch the key themselves.
+the agents read `GEMINI_API_KEY` and `ANTHROPIC_API_KEY` directly. In AWS they get only
+`GEMINI_API_KEY_SECRET_ARN` and `ANTHROPIC_API_KEY_SECRET_ARN`, and fetch the keys
+themselves.
 
 To run the unit tests (no network needed):
 
@@ -652,11 +662,11 @@ uv pip install pytest
 ```
 
 To measure the Story Designer's grammar coverage on a fixed set of openings (this
-calls Bedrock and Gemini, so it costs money), see
+calls Bedrock, Gemini and the Anthropic API, so it costs money), see
 [story_designer/evals/grammar_coverage.py](agents/story_designer/evals/grammar_coverage.py):
 
 ```bash
-GEMINI_API_KEY_SECRET_ARN=GeminiApiKey \
+GEMINI_API_KEY_SECRET_ARN=GeminiApiKey ANTHROPIC_API_KEY_SECRET_ARN=AnthropicApiKey \
   .venv/bin/python -m story_designer.evals.grammar_coverage --label baseline --runs 2 \
   --out results.json
 ```
@@ -715,6 +725,7 @@ by date, or find stories in which given grammar concepts were identified.
 | Variable | Runtime | Meaning |
 |---|---|---|
 | `GEMINI_API_KEY_SECRET_ARN` | Both | Secret holding the Gemini key |
+| `ANTHROPIC_API_KEY_SECRET_ARN` | Both | Secret holding the Anthropic key |
 | `WIND_DOWN_GRAMMAR_CONCEPT_THRESHOLD` | Story Designer | Start the ending when fewer than this many concepts are still uncovered (3) |
 | `WIND_DOWN_TURN_LIMIT` | Story Designer | Number of turns in the ending (3) |
 | `MAX_STORY_TURNS` | Story Designer | Maximum number of turns in a story (30) |
@@ -766,7 +777,8 @@ Resource names are defined in
   `story-designer` Lambda logs, then invoke the Lambda by hand. Failed runs are not
   retried automatically, to avoid storing a duplicate story.
 - **The agent fails with "GEMINI_API_KEY environment variable is not set" or a
-  secret error.** Make sure `GeminiApiKey` has a value (Step 3).
+  secret error.** Make sure `GeminiApiKey` has a value (Step 3) and that
+  `AnthropicApiKey` exists (Step 2).
 - **"CloudWatch Logs role ARN must be set".** Redeploy `AgentMessagingStack`. The
   stack already orders the API Gateway account role before the stage.
 - **Cognito sign-in redirects fail.** Make sure the Amplify URL is in the client's

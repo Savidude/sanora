@@ -5,6 +5,7 @@ from functools import cache
 from pathlib import Path
 from typing import Literal
 
+from langchain_anthropic import ChatAnthropic
 from langchain_aws import ChatBedrockConverse
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.types import Command
@@ -21,13 +22,22 @@ from ..models import (
 )
 from .conversation import latest_user_message, story_history
 
+# Haiku 5.5 thinks before it answers, and its thinking counts toward max_tokens, so
+# the limits are far above the length of the replies. The effort sets how much it thinks.
 FACILITATOR_MODEL = TutorModel(
-    model=LlmModel.ANTHROPIC_CLAUDE_HAIKU_4_5, max_tokens=256
+    model=LlmModel.ANTHROPIC_CLAUDE_HAIKU_5_5, max_tokens=4096
 )
-FALLBACK_FACILITATOR_MODEL = TutorModel(
-    model=LlmModel.ANTHROPIC_CLAUDE_HAIKU_4_5, max_tokens=512
-)
+# At low and medium, most replies broke the prompt's length rules (two sentences, under
+# 40 words). High adds about 1.5 seconds to the learner's wait.
+FACILITATOR_EFFORT = "high"
 
+NUDGE_MODEL = TutorModel(model=LlmModel.ANTHROPIC_CLAUDE_HAIKU_5_5, max_tokens=4096)
+# The nudge checker accepted as many nudges as at medium, and the slowest were faster.
+NUDGE_EFFORT = "low"
+
+FORCED_MODEL = TutorModel(model=LlmModel.ANTHROPIC_CLAUDE_HAIKU_5_5, max_tokens=2048)
+# The event and the forced action are given, and the learner waits.
+FORCED_EFFORT = "low"
 
 NUDGE_CHECKER_MODEL = TutorModel(model=LlmModel.OPENAI_GPT_OSS_120B, max_tokens=4096)
 # The learner waits for the check. High took almost twice as long for about the
@@ -51,19 +61,22 @@ NUDGE_OPENINGS = (
 
 
 # Each model is built on first use and reused across turns, so the underlying
-# boto3 client and its credential resolution are not repeated on every call.
+# client and its credential resolution are not repeated on every call.
 @cache
 def _facilitator_llm():
-    return ChatBedrockConverse(
-        model_id=FACILITATOR_MODEL.model, max_tokens=FACILITATOR_MODEL.max_tokens
+    return ChatAnthropic(
+        model=FACILITATOR_MODEL.model.value,
+        max_tokens=FACILITATOR_MODEL.max_tokens,
+        output_config={"effort": FACILITATOR_EFFORT},
     )
 
 
 @cache
 def _nudge_llm():
-    return ChatBedrockConverse(
-        model_id=FALLBACK_FACILITATOR_MODEL.model,
-        max_tokens=FALLBACK_FACILITATOR_MODEL.max_tokens,
+    return ChatAnthropic(
+        model=NUDGE_MODEL.model.value,
+        max_tokens=NUDGE_MODEL.max_tokens,
+        output_config={"effort": NUDGE_EFFORT},
     ).with_structured_output(
         FallbackNudgeOutput,
         method="json_schema",
@@ -89,9 +102,10 @@ def _nudge_checker_llm():
 
 @cache
 def _forced_llm():
-    return ChatBedrockConverse(
-        model_id=FALLBACK_FACILITATOR_MODEL.model,
-        max_tokens=FALLBACK_FACILITATOR_MODEL.max_tokens,
+    return ChatAnthropic(
+        model=FORCED_MODEL.model.value,
+        max_tokens=FORCED_MODEL.max_tokens,
+        output_config={"effort": FORCED_EFFORT},
     ).with_structured_output(
         FallbackForcedOutput,
         method="json_schema",
@@ -220,9 +234,20 @@ def facilitator(state: TutorState) -> dict:
         )
     )
 
+    # The Anthropic API needs at least one user message.
+    messages.append(HumanMessage(content="Narrate the current event now."))
+
     response = llm.invoke(messages)
+    # The content can also hold thinking blocks; only the text is the narration.
+    narration = str(response.text).strip()
+    if not narration:
+        # Refused, or cut off while thinking. Failing here lets the step be retried.
+        raise RuntimeError(
+            "The facilitator returned no text (stop reason: "
+            f"{response.response_metadata.get('stop_reason')})"
+        )
     return {
-        "messages_english": [AIMessage(content=response.content)],
+        "messages_english": [AIMessage(content=narration)],
     }
 
 

@@ -9,7 +9,8 @@ class LlmModel(str, Enum):
     OPENAI_GPT_OSS_20B = "openai.gpt-oss-20b-1:0"
     OPENAI_GPT_OSS_120B = "openai.gpt-oss-120b-1:0"
     AMAZON_NOVA_2_LITE = "eu.amazon.nova-2-lite-v1:0"
-    ANTHROPIC_CLAUDE_HAIKU_4_5 = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+    # Called through the Anthropic API, not Bedrock.
+    ANTHROPIC_CLAUDE_HAIKU_5_5 = "claude-haiku-5-5"
 
 
 class TutorModel(BaseModel):

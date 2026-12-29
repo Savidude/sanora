@@ -52,6 +52,7 @@ class SharedValues:
     amplify_app_name: str = "SanoraFrontendApp"
 
     secret_manager_gemini_api_key_name: str = "GeminiApiKey"
+    secret_manager_anthropic_api_key_name: str = "AnthropicApiKey"
     secret_manager_openai_api_key_name: str = "OpenAIApiKey"
     secret_manager_langsmith_api_key_name: str = "LangSmithApiKey"
 

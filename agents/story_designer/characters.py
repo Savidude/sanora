@@ -14,7 +14,8 @@ class LlmModel(str, Enum):
     OPENAI_GPT_OSS_120B = "openai.gpt-oss-120b-1:0"
     QWEN3_235B = "qwen.qwen3-235b-a22b-2507-v1:0"
     AMAZON_NOVA_MICRO = "eu.amazon.nova-micro-v1:0"
-    ANTHROPIC_CLAUDE_HAIKU_4_5 = "eu.anthropic.claude-haiku-4-5-20251001-v1:0"
+    # Called through the Anthropic API, not Bedrock.
+    ANTHROPIC_CLAUDE_HAIKU_5_5 = "claude-haiku-5-5"
 
 
 class Character(BaseModel):

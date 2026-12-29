@@ -11,22 +11,22 @@ from story_designer.graph import graph
 app = BedrockAgentCoreApp()
 
 
-def _load_gemini_api_key() -> None:
-    """Load the Gemini API key from Secrets Manager for the AgentCore runtime.
+def _load_api_key(env_name: str, label: str) -> None:
+    """Load an API key from Secrets Manager for the AgentCore runtime.
 
-    Local development can continue to provide GEMINI_API_KEY directly. In AWS,
+    Local development can continue to provide the key directly. In AWS,
     only the secret ARN is configured as an environment variable; the secret
     value is fetched using the runtime execution role.
     """
-    secret_arn = os.getenv("GEMINI_API_KEY_SECRET_ARN")
-    if not secret_arn or os.getenv("GEMINI_API_KEY"):
+    secret_arn = os.getenv(f"{env_name}_SECRET_ARN")
+    if not secret_arn or os.getenv(env_name):
         return
 
     client = boto3.client("secretsmanager")
     response = client.get_secret_value(SecretId=secret_arn)
     secret_string = response.get("SecretString")
     if not secret_string:
-        raise RuntimeError("The Gemini API key secret has no SecretString value")
+        raise RuntimeError(f"The {label} secret has no SecretString value")
 
     try:
         secret_value = json.loads(secret_string)
@@ -35,18 +35,17 @@ def _load_gemini_api_key() -> None:
     else:
         if not isinstance(secret_value, dict):
             raise RuntimeError(
-                "The Gemini API key secret must contain plaintext or a JSON object"
+                f"The {label} secret must contain plaintext or a JSON object"
             )
-        api_key = secret_value.get("GEMINI_API_KEY") or secret_value.get("api_key")
+        api_key = secret_value.get(env_name) or secret_value.get("api_key")
 
     if not api_key:
-        raise RuntimeError(
-            "The Gemini API key secret must contain GEMINI_API_KEY or api_key"
-        )
-    os.environ["GEMINI_API_KEY"] = api_key
+        raise RuntimeError(f"The {label} secret must contain {env_name} or api_key")
+    os.environ[env_name] = api_key
 
 
-_load_gemini_api_key()
+_load_api_key("GEMINI_API_KEY", "Gemini API key")
+_load_api_key("ANTHROPIC_API_KEY", "Anthropic API key")
 
 
 def _character_names(story_facts) -> list[str]:

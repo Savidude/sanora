@@ -57,6 +57,16 @@ def _load_gemini_api_key() -> None:
     )
 
 
+def _load_anthropic_api_key() -> None:
+    """Load the Anthropic API key, in the same way as the Gemini key."""
+    secret_arn = os.getenv("ANTHROPIC_API_KEY_SECRET_ARN")
+    if not secret_arn or os.getenv("ANTHROPIC_API_KEY"):
+        return
+    os.environ["ANTHROPIC_API_KEY"] = _read_secret_value(
+        secret_arn, "ANTHROPIC_API_KEY", "Anthropic API key"
+    )
+
+
 def _load_langsmith_api_key() -> None:
     """Load the LangSmith API key so node and model traces can be exported.
 
@@ -81,6 +91,7 @@ def _load_langsmith_api_key() -> None:
 
 
 _load_gemini_api_key()
+_load_anthropic_api_key()
 _load_langsmith_api_key()
 
 

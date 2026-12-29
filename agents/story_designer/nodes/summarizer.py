@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from langchain_aws import ChatBedrockConverse
+from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import SystemMessage, HumanMessage
 from sanora_contracts import StoryTurnSummary
 
@@ -64,6 +64,11 @@ def _opening(story_lines: list[str]) -> str:
     return ""
 
 
+# Haiku's thinking counts toward this limit, so it is far above the length of the answer.
+MAX_TOKENS = 8192
+# A wrong fact carries into every later turn, and nobody waits for this call.
+EFFORT = "high"
+
 PROMPT_PATH = Path(__file__).parent.parent / "prompts" / "summarizer_prompt.md"
 
 
@@ -89,10 +94,13 @@ def summarizer(state: StoryState) -> dict:
     """
 
     llm = (
-        ChatBedrockConverse(
-            model_id=LlmModel.ANTHROPIC_CLAUDE_HAIKU_4_5, max_tokens=2048
+        ChatAnthropic(
+            model=LlmModel.ANTHROPIC_CLAUDE_HAIKU_5_5.value,
+            max_tokens=MAX_TOKENS,
+            output_config={"effort": EFFORT},
         )
-        .with_structured_output(TurnUpdate, method="function_calling")
+        # Function calling would force a tool call, and Haiku skips thinking for those.
+        .with_structured_output(TurnUpdate, method="json_schema")
         .with_retry(stop_after_attempt=3)
     )
 
