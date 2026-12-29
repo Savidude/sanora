@@ -59,7 +59,18 @@ def test_decider_skips_a_draft_that_contradicts_the_story():
     assert result["consistency_results"] is None
 
 
-def test_decider_uses_the_draft_with_fewest_problems_when_all_fail():
+def test_decider_asks_for_new_drafts_when_all_fail():
+    phrases = [_phrase("One."), _phrase("Two.")]
+    checks = [
+        DraftCheck(content="One.", consistent=False, problems=["a", "b"]),
+        DraftCheck(content="Two.", consistent=False, problems=["b"]),
+    ]
+    result = decider(_state(phrases, checks))
+    # Nothing is added to the story, and the failed drafts stay in the state as a fallback.
+    assert result == {"narrator_candidates": None, "draft_feedback": ["a", "b"]}
+
+
+def test_decider_uses_the_draft_with_fewest_problems_when_the_retry_fails_too():
     two = _phrase("Two problems.", "personal_pronouns", "to_be_verbs")
     one = _phrase("One problem.")
     result = decider(
@@ -69,8 +80,11 @@ def test_decider_uses_the_draft_with_fewest_problems_when_all_fail():
                 DraftCheck(content=two.content, consistent=False, problems=["a", "b"]),
                 DraftCheck(content=one.content, consistent=False, problems=["c"]),
             ],
+            draft_feedback=["a", "b"],
         )
     )
+    assert result["draft_feedback"] == []
+    assert result["consistency_log"][-1].retried is True
     assert result["story_lines"][-1].endswith("One problem.")
     assert result["consistency_log"][-1].chosen_failed is True
 
@@ -172,4 +186,10 @@ def test_state_keeps_the_checker_results():
     # these keys go missing, the checker still runs but the decider never sees its results.
     from story_designer.state import StoryState
 
-    assert {"consistency_results", "consistency_log"} <= set(StoryState.__annotations__)
+    assert {
+        "consistency_results",
+        "consistency_log",
+        "draft_feedback",
+        "reply_log",
+        "ending_problems",
+    } <= set(StoryState.__annotations__)

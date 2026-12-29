@@ -7,7 +7,7 @@ from langgraph.graph.message import add_messages
 from sanora_contracts import StoryTurnSummary
 from typing_extensions import TypedDict
 
-from .models.consistency import DraftCheck, TurnConsistency
+from .models.consistency import DraftCheck, ReplyCheck, TurnConsistency
 from .models.content import Phrase, PhraseAnalysis
 from .models.facts import StoryFacts
 from .models.progress import Progress
@@ -47,6 +47,12 @@ class StoryState(TypedDict):
     consistency_results: Annotated[list[DraftCheck], _consistency_results_reducer]
     # What the checker found each turn, kept for evaluation.
     consistency_log: list[TurnConsistency]
+    # Problems found in this turn's drafts when all of them failed. While it is set, the
+    # narrator is writing its second and last set of drafts; the decider then clears it.
+    draft_feedback: list[str]
+    # What the checker found in the protagonist's replies and the epilogue, for evaluation.
+    reply_log: list[ReplyCheck]
+    ending_problems: list[str]
     progress: Progress
     pending_analyses: PhraseAnalysis
     turn_count: int

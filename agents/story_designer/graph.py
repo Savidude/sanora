@@ -5,7 +5,7 @@ from langgraph.graph import END, START, StateGraph
 
 from .nodes.aggregator import aggregator
 from .nodes.consistency_checker import consistency_checker, consistency_checker_fan_out
-from .nodes.decider import decider
+from .nodes.decider import after_decider, decider
 from .nodes.epilogue import narrator_epilogue
 from .nodes.inspector import inspector, inspector_fan_out
 from .nodes.narrator import narrator_fan_out, narrator_variation
@@ -39,8 +39,10 @@ builder.add_conditional_edges(
 )
 builder.add_edge("inspector", "decider")
 builder.add_edge("consistency_checker", "decider")
-builder.add_edge("decider", "aggregator")
-builder.add_edge("decider", "protagonist_turn")
+# If every draft failed the check, the narrator writes one more set before the turn is played.
+builder.add_conditional_edges(
+    "decider", after_decider, ["narrator_variation", "aggregator", "protagonist_turn"]
+)
 builder.add_edge("aggregator", "summarizer")
 builder.add_edge("protagonist_turn", "summarizer")
 builder.add_conditional_edges(

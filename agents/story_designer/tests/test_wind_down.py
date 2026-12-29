@@ -2,6 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from story_designer.models.progress import GrammarConceptProgress, Progress
@@ -49,6 +50,13 @@ def _fake_llm(text: str) -> MagicMock:
     llm = MagicMock()
     llm.invoke.return_value = AIMessage(content=text)
     return llm
+
+
+@pytest.fixture(autouse=True)
+def _checks_find_nothing(monkeypatch):
+    """Keep the epilogue and reply checks from calling a model; they are tested separately."""
+    for module in (epilogue_module, protagonist_module):
+        monkeypatch.setattr(module, "find_problems", lambda *_args, **_kwargs: [])
 
 
 # ============================================================================
@@ -163,10 +171,11 @@ def test_narrator_fans_out_three_candidates_outside_wind_down():
     assert len(sends) == 3
 
 
-def test_narrator_generates_single_candidate_during_wind_down():
+def test_narrator_fans_out_three_candidates_without_grammar_during_wind_down():
+    """The ending needs several drafts too, so that one that contradicts the story can lose."""
     sends = narrator_fan_out(_state(wind_down=True))
-    assert len(sends) == 1
-    assert sends[0].node == "narrator_variation"
+    assert len(sends) == 3
+    assert all("_grammar_targets" not in send.arg for send in sends)
 
 
 # ============================================================================

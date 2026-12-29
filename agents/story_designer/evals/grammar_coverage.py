@@ -77,6 +77,7 @@ def _run_story(opening: str) -> dict:
     covered = [c.grammar_concept_code for c in concepts if c.identified]
     missed = [c.grammar_concept_code for c in concepts if not c.identified]
     consistency_log = result.get("consistency_log") or []
+    reply_log = result.get("reply_log") or []
     return {
         "opening": opening,
         "turns": result.get("turn_count", 0),
@@ -96,6 +97,14 @@ def _run_story(opening: str) -> dict:
         "drafts_failed": sum(t.drafts_failed for t in consistency_log),
         "drafts_checked": sum(t.drafts for t in consistency_log),
         "turns_with_problem_kept": sum(1 for t in consistency_log if t.chosen_failed),
+        # Turns where every first draft failed, so the narrator wrote a second set.
+        "turns_retried": sum(1 for t in consistency_log if t.retried),
+        # Protagonist replies that stalled, repeated or reversed a decision, and those where
+        # the second attempt did too.
+        "replies_failed": sum(1 for r in reply_log if r.problems),
+        "replies_with_problem_kept": sum(1 for r in reply_log if r.problems_kept),
+        "reply_log": [r.model_dump() for r in reply_log],
+        "ending_problems": result.get("ending_problems") or [],
         "consistency_log": [t.model_dump() for t in consistency_log],
     }
 
@@ -130,6 +139,10 @@ def _summary(results: list[dict]) -> dict:
             sum(r["drafts_failed"] for r in ok) / max(1, sum(r["drafts_checked"] for r in ok)), 2
         ),
         "turns_with_problem_kept": sum(r["turns_with_problem_kept"] for r in ok),
+        "turns_retried": sum(r["turns_retried"] for r in ok),
+        "replies_failed": sum(r["replies_failed"] for r in ok),
+        "replies_with_problem_kept": sum(r["replies_with_problem_kept"] for r in ok),
+        "endings_with_problem_kept": sum(1 for r in ok if r["ending_problems"]),
         "concepts_total": ok[0]["concepts_total"],
         "most_missed": sorted(missed_counts.items(), key=lambda kv: -kv[1]),
     }

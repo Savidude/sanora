@@ -14,4 +14,8 @@ YOUR TASK:
 
 PEOPLE AND FACTS:
 <STORY_FACTS>
+
+THE USER'S DECISIONS (the ending must respect them; do not undo any of them):
+<PAST_DECISIONS>
+
 - Story direction notes appear in square brackets and start with "Story direction:". They are instructions for you, not part of the story. Never repeat or mention them.

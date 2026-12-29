@@ -72,8 +72,11 @@ def build_messages_for_character(
 
 PROTAGONIST = Character(
     name="Protagonist",
-    model=LlmModel.AMAZON_NOVA_MICRO,
-    max_tokens=64,
+    # gpt-oss-120b: asked again after a passive reply ("I'll stay and watch"), Nova Micro gave
+    # the same reply, where gpt-oss-120b chose something to do.
+    model=LlmModel.OPENAI_GPT_OSS_120B,
+    # Its reasoning counts toward this limit, so it is far above the length of a reply.
+    max_tokens=2048,
 )
 
 NARRATOR = Character(

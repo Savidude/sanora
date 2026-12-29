@@ -47,6 +47,9 @@ def initialise_story(state: StoryState) -> dict:  # pylint: disable=unused-argum
         ),
         "story_facts": StoryFacts(),
         "consistency_log": [],
+        "draft_feedback": [],
+        "reply_log": [],
+        "ending_problems": [],
         "wind_down": False,
     }
 

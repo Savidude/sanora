@@ -3,7 +3,8 @@
 The narrator is shown the story facts, but nothing makes it respect them, and the decider used
 to pick drafts on grammar alone, so a draft that contradicted the story could win. This node
 reads each draft in parallel with the inspector and says whether it fits; the decider then
-prefers drafts that do.
+prefers drafts that do. The epilogue and the protagonist's replies are checked with the same
+code (find_problems), called from their own nodes.
 """
 
 import re
@@ -14,9 +15,11 @@ from common.logger import get_logger
 from langchain_aws import ChatBedrockConverse
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.types import Send
+from pydantic import BaseModel
 
 from ..characters import LlmModel
-from ..models.consistency import ConsistencyVerdict, DraftCheck, Problem
+from ..models.consistency import ConsistencyVerdict, DraftCheck, Problem, ReplyProblem
+from ..narration.decisions import past_decisions_for_prompt
 from ..narration.story_facts import story_facts_for_prompt
 from ..state import StoryState
 
@@ -67,7 +70,7 @@ def _is_quoted_from(quote: str, text: str) -> bool:
     return False
 
 
-def _has_evidence(problem: Problem, draft: str, context: str) -> bool:
+def _has_evidence(problem: Problem | ReplyProblem, draft: str, context: str) -> bool:
     """Keep a problem only if both of its quotes are real.
 
     The checker model tends to invent problems: "the story never said Alex has tools", or a
@@ -81,7 +84,7 @@ def _has_evidence(problem: Problem, draft: str, context: str) -> bool:
     return _is_quoted_from(problem.earlier_said, context)
 
 
-def _describe(problem: Problem) -> str:
+def _describe(problem: Problem | ReplyProblem) -> str:
     if problem.kind == "narrator_voice":
         return f'[{problem.kind}] {problem.explanation} (draft: "{problem.draft_says}")'
     return (
@@ -90,13 +93,20 @@ def _describe(problem: Problem) -> str:
     )
 
 
-def _build_context(story_lines: list[str], facts_text: str) -> str:
-    """Everything the checker may quote as 'earlier': the opening, the facts, recent turns."""
+def _build_context(state: StoryState) -> str:
+    """Everything the checker may quote as 'earlier'.
+
+    The decisions cover the whole story, so a decision made more than RECENT_LINES ago can
+    still be checked.
+    """
+    story_lines = state.get("story_lines", [])
     opening = story_lines[0].strip("- \n") if story_lines else ""
     recent = "\n".join(story_lines[1:][-RECENT_LINES:]) or "(The story has just started.)"
     return (
         f"OPENING SCENE:\n{opening}\n\n"
-        f"PEOPLE AND FACTS:\n{facts_text}\n\n"
+        f"PEOPLE AND FACTS:\n{story_facts_for_prompt(state.get('story_facts'))}\n\n"
+        "YOUR DECISIONS SO FAR:\n"
+        f"{past_decisions_for_prompt(state.get('turn_summaries'))}\n\n"
         f"MOST RECENT TURNS:\n{recent}"
     )
 
@@ -109,42 +119,55 @@ def consistency_checker_fan_out(state: StoryState) -> list[Send]:
     ]
 
 
-def consistency_checker(state: StoryState) -> dict:
-    """Check one narrator draft against the opening, the story facts and the recent turns."""
-    draft = state.get("_candidate_text", "")
-    context = _build_context(
-        state.get("story_lines", []), story_facts_for_prompt(state.get("story_facts"))
-    )
+def find_problems(
+    state: StoryState,
+    text: str,
+    label: str = "NEW NARRATOR DRAFT",
+    prompt_path: Path = PROMPT_PATH,
+    verdict_type: type[BaseModel] = ConsistencyVerdict,
+) -> list[str]:
+    """Check *text* against the story so far and describe each problem that has evidence.
+
+    A check that fails (an error, or an answer that does not parse) must not fail the story,
+    so the text then counts as having no problems.
+    """
+    context = _build_context(state)
     llm = (
         ChatBedrockConverse(model_id=CHECKER_MODEL, max_tokens=2048)
-        .with_structured_output(ConsistencyVerdict, method="function_calling")
+        .with_structured_output(verdict_type, method="function_calling")
         .with_retry(stop_after_attempt=3)
     )
 
     try:
-        verdict: ConsistencyVerdict | None = llm.invoke(
+        verdict = llm.invoke(
             [
-                SystemMessage(content=PROMPT_PATH.read_text(encoding="utf-8")),
-                HumanMessage(content=f"{context}\n\nNEW NARRATOR DRAFT:\n{draft}"),
+                SystemMessage(content=prompt_path.read_text(encoding="utf-8")),
+                HumanMessage(content=f"{context}\n\n{label}:\n{text}"),
             ]
         )
     except Exception:  # pylint: disable=broad-exception-caught
-        logger.exception("Consistency check failed; treating the draft as unchecked")
-        verdict = None
+        logger.exception("Consistency check failed; treating the text as unchecked")
+        return []
     if verdict is None:
-        # No verdict (the call failed, or the answer did not parse). A failed check must not
-        # fail the story, so the draft is treated as unchecked.
-        verdict = ConsistencyVerdict()
+        logger.warning("Consistency check gave no verdict; treating the text as unchecked")
+        return []
 
     problems, dropped = [], []
     for problem in verdict.problems:
-        (problems if _has_evidence(problem, draft, context) else dropped).append(
+        (problems if _has_evidence(problem, text, context) else dropped).append(
             _describe(problem)
         )
     if dropped:
         logger.info("Dropped consistency problems without evidence", extra={"dropped": dropped})
     if problems:
         logger.info("Draft has consistency problems", extra={"problems": problems})
+    return problems
+
+
+def consistency_checker(state: StoryState) -> dict:
+    """Check one narrator draft against the story so far."""
+    draft = state.get("_candidate_text", "")
+    problems = find_problems(state, draft)
     return {
         "consistency_results": [
             DraftCheck(content=draft, consistent=not problems, problems=problems)

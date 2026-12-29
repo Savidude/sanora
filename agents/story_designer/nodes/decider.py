@@ -4,11 +4,14 @@ results and updating the story state.
 
 import random
 
+from langgraph.types import Send
+
 from ..state import StoryState
 from ..models.consistency import DraftCheck, TurnConsistency
 from ..models.content import Phrase
 from ..models.progress import Progress
 from ..characters import NARRATOR
+from .narrator import narrator_fan_out
 
 
 def _get_identified_grammar_concepts(inspector_result: Phrase) -> list[str]:
@@ -57,12 +60,27 @@ def decider(state: StoryState) -> dict:
 
     Drafts that contradict the story (see the consistency checker) are left out first; among
     the rest, the one with the most newly covered grammar concepts wins.
+
+    If every draft failed, the narrator gets one more try, with the problems listed (see
+    after_decider). The failed drafts are kept, so if the second set fails too, the draft with
+    the fewest problems in either set is used.
     """
     inspector_results = state.get("inspector_results", [])
     if not inspector_results:
         raise ValueError("decider reached with no inspector_results in state")
 
     checks = state.get("consistency_results", [])
+    retried = bool(state.get("draft_feedback"))
+    failed_contents = {c.content for c in checks if not c.consistent}
+    if not retried and all(p.content in failed_contents for p in inspector_results):
+        return {
+            # Cleared so that only the new drafts are sent to the inspector and the checker.
+            "narrator_candidates": None,
+            "draft_feedback": list(
+                dict.fromkeys(problem for c in checks for problem in c.problems)
+            ),
+        }
+
     candidates, checks_by_content = _drafts_that_fit(inspector_results, checks)
 
     phrases_with_scores = [
@@ -96,6 +114,7 @@ def decider(state: StoryState) -> dict:
             if (c := checks_by_content.get(p.content))
             for problem in c.problems
         ],
+        retried=retried,
     )
 
     return {
@@ -103,6 +122,14 @@ def decider(state: StoryState) -> dict:
         "narrator_candidates": None,
         "inspector_results": None,
         "consistency_results": None,
+        "draft_feedback": [],
         "consistency_log": list(state.get("consistency_log") or []) + [turn_consistency],
         "pending_analyses": best_phrase.analysis,
     }
+
+
+def after_decider(state: StoryState) -> list[str] | list[Send]:
+    """Send the narrator back for new drafts if every draft failed; otherwise play the turn."""
+    if state.get("draft_feedback"):
+        return narrator_fan_out(state)
+    return ["aggregator", "protagonist_turn"]

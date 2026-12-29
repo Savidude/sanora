@@ -9,6 +9,7 @@ from langgraph.types import Send
 from ..characters import NARRATOR, PROTAGONIST, build_messages_for_character
 from ..state import StoryState
 from ..narration.complications import story_direction
+from ..narration.decisions import past_decisions_for_prompt
 from ..narration.leaked_reasoning import invoke_narrator
 from ..narration.story_facts import story_facts_for_prompt
 from ..util import generate_grammar_concept_lines, get_turns_remaining
@@ -17,9 +18,6 @@ PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
 
 # Temperatures used to explore multiple candidates while building the story.
 STORY_TEMPERATURES = [0.2, 0.5, 0.9]
-# During wind-down a single candidate is generated, since candidates are no longer ranked
-# on grammar coverage.
-WIND_DOWN_TEMPERATURE = 0.5
 
 # Number of not-yet-covered grammar concepts each candidate is asked to focus on. Candidates
 # get different focus concepts, so they differ in exactly what the decider scores on. One is
@@ -99,12 +97,32 @@ def _build_system_prompt_for_narrator(state: StoryState) -> str:
             )
         )
 
-    return template.replace("<MODE_INSTRUCTIONS>", mode_instructions.strip()).replace(
-        "<STORY_FACTS>", story_facts_for_prompt(state.get("story_facts"))
+    return (
+        template.replace("<MODE_INSTRUCTIONS>", mode_instructions.strip())
+        .replace("<STORY_FACTS>", story_facts_for_prompt(state.get("story_facts")))
+        .replace(
+            "<PAST_DECISIONS>", past_decisions_for_prompt(state.get("turn_summaries"))
+        )
+    )
+
+
+def retry_note(problems: list[str]) -> str:
+    """Tell the narrator what was wrong with its last attempt at this text."""
+    listed = "\n".join(f"- {problem}" for problem in problems)
+    return (
+        "Your last attempt had the mistakes below. Write something different that does not "
+        f"make them, and never mention them or this note.\n{listed}"
     )
 
 
 def _build_turn_note_for_narrator(state: StoryState) -> str | None:
+    """Build the note for this turn: wind-down pacing, and what was wrong with the last drafts."""
+    feedback = state.get("draft_feedback")
+    notes = [_build_pacing_note(state), retry_note(feedback) if feedback else None]
+    return "\n\n".join(note for note in notes if note) or None
+
+
+def _build_pacing_note(state: StoryState) -> str | None:
     """Build the wind-down pacing note for the narrator, if the story is winding down."""
     if not state.get("wind_down", False):
         return None
@@ -147,12 +165,15 @@ def narrator_fan_out(state: StoryState) -> list[Send]:
     This allows us to explore a range of possible variations for the next story line to explore
     various grammar concepts and word types.
 
-    During wind-down only one variation is generated: the goal is to close the story, so
-    candidates are no longer ranked on grammar coverage.
+    During wind-down the variations get no grammar focus, since the goal is to close the
+    story. There are still several, so that a draft that contradicts the story can be dropped:
+    with a single draft, the ending once had the user give up a stone they had just decided
+    to keep, although the checker had caught it.
     """
     if state.get("wind_down", False):
         return [
-            Send("narrator_variation", {**state, "_temperature": WIND_DOWN_TEMPERATURE})
+            Send("narrator_variation", {**state, "_temperature": t})
+            for t in STORY_TEMPERATURES
         ]
 
     unused_codes = [
